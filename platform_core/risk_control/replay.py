@@ -67,10 +67,10 @@ class HeatObserver:
     def correct_heat(self, innovation):
         self.heat = float(np.clip(self.heat + .25 * innovation / heat_sensitivity(), -1.5, 1.5))
 
-    def update(self, k, observation, previous_flow):
+    def update(self, k, observation, previous_flow, previous_inlet=cstr.INLET):
         source, t, tc = observation
         if k:
-            self.state = plant_interval(self.state, previous_flow, cstr.INLET, 1., self.heat, self.substep)
+            self.state = plant_interval(self.state, previous_flow, previous_inlet, 1., self.heat, self.substep)
         prior = float(self.state[1])
         innovation = None
         usable = t is not None and tc is not None and (self.policy == "raw" or source == k)
@@ -101,11 +101,11 @@ class LocalHeatObserver(HeatObserver):
         self.streak = 0
         self.updating = False
 
-    def update_with_local(self, k, observation, previous_flow, local_vessel):
-        prior, innovation, action = self.update(k, observation, previous_flow)
+    def update_with_local(self, k, observation, previous_flow, local_vessel, previous_inlet=cstr.INLET):
+        prior, innovation, action = self.update(k, observation, previous_flow, previous_inlet)
         prediction = residual = None
         triggered = False
-        if not self.missed:
+        if not self.missed or local_vessel is None:
             self.local_state = None
             self.streak = 0
             self.updating = False
@@ -115,7 +115,7 @@ class LocalHeatObserver(HeatObserver):
             if self.local_state is None or self.updating:
                 self.local_state = self.state.copy()
             else:
-                self.local_state = plant_interval(self.local_state, previous_flow, cstr.INLET,
+                self.local_state = plant_interval(self.local_state, previous_flow, previous_inlet,
                                                   1., self.heat, self.substep)
             prediction = float(self.local_state[1])
             residual = local_vessel - prediction

@@ -17,6 +17,7 @@ from .session_lifecycle import SessionRegistry
 from .healing_session import HealingService
 from .fdi_session import FdiService
 from .replay_session import ReplayService
+from .integrated_session import IntegratedService
 from .disturbance import options as disturbance_options
 from . import NAVIGATION
 
@@ -54,6 +55,7 @@ class ControlService(SessionRegistry):
         self.healing = HealingService(self.root/"self-healing")
         self.fdi = FdiService(self.root/"fdi")
         self.replay = ReplayService(self.root/"replay")
+        self.integrated = IntegratedService(self.root/"integrated")
 
     def models(self):
         default = model.load()
@@ -273,4 +275,5 @@ class ControlService(SessionRegistry):
         self.healing.close()
         self.fdi.close()
         self.replay.close()
+        self.integrated.close()
         super().close()

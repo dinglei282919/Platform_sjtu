@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from numba import njit
 from scipy.optimize import minimize
-from ..cstr import INLET, NOMINAL, NOMINAL_FLOW, REFERENCE_LIMITS, SAMPLE_MIN, integrate
+from ..cstr import FLOW_LIMITS, INLET, NOMINAL, NOMINAL_FLOW, REFERENCE_LIMITS, SAMPLE_MIN, integrate
 
 FLOW_SCALE = 20.0
 TEMP_SCALE = 2.0
@@ -40,14 +40,19 @@ def check_reference(value):
     return float(value)
 
 
-def neural_objective(z, model, state, previous, inlet, ref, move_weight):
+def neural_objective(z, model, state, previous, inlet, ref, move_weight,
+                     first_step_offset=None, delivery_bias=0.0):
     v = torch.tensor(z, dtype=torch.float64, requires_grad=True)
     flows = NOMINAL_FLOW + FLOW_SCALE*v
+    if delivery_bias:
+        flows = torch.clamp(flows + delivery_bias, *FLOW_LIMITS)
     x = torch.as_tensor(state, dtype=torch.float64)
     d = torch.as_tensor(inlet, dtype=torch.float64)
     temps = []
-    for u in flows.unbind():
+    for step, u in enumerate(flows.unbind()):
         x = model(torch.cat((x, u.view(1), d)))
+        if step == 0 and first_step_offset is not None:
+            x = x + x.new_tensor(first_step_offset)
         temps.append(x[1])
     du = torch.diff(flows, prepend=flows.new_tensor([previous]))/FLOW_SCALE
     tracking = (torch.stack(temps)-ref)/TEMP_SCALE
@@ -89,7 +94,8 @@ def mechanistic_objective(z, state, previous, inlet, ref, move_weight):
     return cost, grad
 
 
-def solve(model, state, previous, ref, settings, warm=None, inlet=INLET, deadline=None):
+def solve(model, state, previous, ref, settings, warm=None, inlet=INLET, deadline=None, *,
+          first_step_offset=None, delivery_bias=0.0):
     start = time.perf_counter()
     n = settings.horizon
     guess = np.full(n, previous) if warm is None else np.r_[warm[1:], warm[-1]]
@@ -100,7 +106,8 @@ def solve(model, state, previous, ref, settings, warm=None, inlet=INLET, deadlin
             raise TimeoutError("MPC 求解超出控制周期预算")
         if model is None:
             return mechanistic_objective(z, state, previous, inlet, ref, settings.move_weight)
-        return neural_objective(z, model, state, previous, inlet, ref, settings.move_weight)
+        return neural_objective(z, model, state, previous, inlet, ref, settings.move_weight,
+                                first_step_offset, delivery_bias)
     optimum = minimize(objective, (np.clip(guess, lo, hi)-NOMINAL_FLOW)/FLOW_SCALE,
                        method="SLSQP", jac=True,
                        bounds=[((lo-NOMINAL_FLOW)/FLOW_SCALE, (hi-NOMINAL_FLOW)/FLOW_SCALE)]*n,

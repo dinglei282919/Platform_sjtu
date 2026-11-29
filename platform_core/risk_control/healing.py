@@ -173,6 +173,11 @@ def fit_maps(seed):
     return pearson, mapping, dx, dy, diagnostic
 
 
+def scsc_request(observed, reference, inlet, pearson):
+    error = (observed-reference)/reference
+    return ((error * (1., 1., 0.05)) @ pearson.T) * inlet
+
+
 class Comparison:
     """Prepare one interval from completed measurements. Commit only after it has been recorded."""
     def __init__(self, config, *, fault_seq=round(FAULT_MIN / SAMPLE_MIN)):
@@ -227,7 +232,7 @@ class Comparison:
                 hit = (observed < self.lower_band) | (observed > self.upper_band)
                 if not hit.any() or (not batch and last[i] is not None and k-last[i] < self.gaps[i]):
                     continue
-                raw = (((err/self.references * (1.,1.,0.05)) @ pearson.T) * inlets[i] if i == 2
+                raw = (scsc_request(observed, self.references, inlets[i], pearson) if i == 2
                        else ((((measurements-self.references)/dy) @ cca)*dx).mean(axis=0))
                 requested = self.gains[i]*raw
                 if not np.isfinite(requested).all():

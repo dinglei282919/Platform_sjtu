@@ -25,6 +25,7 @@ from web_backend.services.dnn_mpc import routes as dnn_mpc_routes
 from web_backend.services.healing import routes as healing_routes
 from web_backend.services.fdi import routes as fdi_routes
 from web_backend.services.replay import routes as replay_routes
+from web_backend.services.integrated import routes as integrated_routes
 from web_backend.services import anomaly, cdq, classification, path_picker, scoring, sdg, sil
 from platform_core.risk_control import FDI_TITLE, REPLAY_TITLE
 from platform_core.risk_control.service import ControlService
@@ -364,6 +365,7 @@ app.include_router(dnn_mpc_routes(lambda: cstr_service, lambda: task_manager))
 app.include_router(healing_routes(lambda: cstr_service.healing))
 app.include_router(fdi_routes(lambda: cstr_service.fdi))
 app.include_router(replay_routes(lambda: cstr_service.replay))
+app.include_router(integrated_routes(lambda: cstr_service.integrated))
 
 
 @app.get("/{requested_path:path}", include_in_schema=False)
