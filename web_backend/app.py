@@ -26,6 +26,7 @@ from web_backend.services.healing import routes as healing_routes
 from web_backend.services.fdi import routes as fdi_routes
 from web_backend.services.replay import routes as replay_routes
 from web_backend.services.integrated import routes as integrated_routes
+from web_backend.services.cstr_presence import routes as cstr_presence_routes
 from web_backend.services import anomaly, cdq, classification, path_picker, scoring, sdg, sil
 from platform_core.risk_control import FDI_TITLE, REPLAY_TITLE
 from platform_core.risk_control.service import ControlService
@@ -208,7 +209,8 @@ def _bad_request(exc: Exception) -> HTTPException:
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "mode": "local-only", "host": "127.0.0.1", "frontend_built": (FRONTEND_DIST / "index.html").is_file()}
+    return {"status": "ok", "mode": "local-only", "host": "127.0.0.1",
+            "frontend_built": (FRONTEND_DIST / "index.html").is_file(), "cstr_presence": "multiplex-v1"}
 
 
 @app.post("/api/local-paths/select")
@@ -366,6 +368,7 @@ app.include_router(healing_routes(lambda: cstr_service.healing))
 app.include_router(fdi_routes(lambda: cstr_service.fdi))
 app.include_router(replay_routes(lambda: cstr_service.replay))
 app.include_router(integrated_routes(lambda: cstr_service.integrated))
+app.include_router(cstr_presence_routes(lambda: cstr_service))
 
 
 @app.get("/{requested_path:path}", include_in_schema=False)

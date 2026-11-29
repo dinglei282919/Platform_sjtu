@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from 'react'
 import { Page } from '../PlatformUI'
-import { dnnOwner, fdiOwners, healingOwner, replayOwner, useLivePresence } from './cstrOwner'
+export { useCstrPresence } from './cstrPresence'
 import { DNN_TITLE, DnnMpcPage } from './DnnMpcPage'
 import { HEALING_TITLE, HealingPage } from './HealingPage'
 import { FDI_TITLE, FdiPage } from './FdiPage'
@@ -20,14 +20,6 @@ export const riskEntries: { id: RiskId; name: string }[] = [
   { id: 'fdi', name: FDI_TITLE },
   { id: 'replay', name: REPLAY_TITLE },
 ]
-
-export function useCstrPresence() {
-  useLivePresence(dnnOwner)
-  useLivePresence(healingOwner)
-  useLivePresence(fdiOwners.measurement)
-  useLivePresence(fdiOwners.execution)
-  useLivePresence(replayOwner)
-}
 
 class CstrPageBoundary extends Component<{ active: RiskId; children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
