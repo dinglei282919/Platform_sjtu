@@ -83,8 +83,9 @@ class DesktopTrendTests(unittest.TestCase):
         selected = chart.sample_time
         text = chart.sample_tip.text()
         self.assertIn(f"仿真时间 {selected:.1f} min", text)
-        self.assertIn("恒流对照　434 K", text)
-        self.assertIn("设定值　433 K", text)
+        self.assertIn("釜内温度 T (K)", text)
+        self.assertIn("恒流对照 T　434 K", text)
+        self.assertIn("设定值 T_ref　433 K", text)
         for start in (125, 240, 400):
             w._pin_window(start)
             self.app.processEvents()

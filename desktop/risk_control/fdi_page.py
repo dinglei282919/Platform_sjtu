@@ -112,7 +112,7 @@ class FdiTrialPage(StagePage):
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         detail_layout.addWidget(self.table)
-        detail_layout.addWidget(label("恢复用时取真实釜温连续 10 拍处于设定值 ±0.10 K 内的首拍。请在相同的有效区间数下比较 IAE。", "guide"))
+        detail_layout.addWidget(label("恢复用时取真实釜温 T 连续 10 拍处于设定值 T_ref ±0.10 K 内的首拍。请在相同的有效区间数下比较 IAE。", "guide"))
         self.events = label("", "guide")
         detail_layout.addWidget(label("采样事件", "subheading"))
         detail_layout.addWidget(self.events)

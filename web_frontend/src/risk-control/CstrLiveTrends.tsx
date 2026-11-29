@@ -81,6 +81,7 @@ export function TrendChart({ title, series, axis, rows, domain, comparison, band
   vertical?: VerticalZoom
 }) {
   const [first, second] = series
+  const holdLabel = metric === 'flow' ? '恒流对照 Q_c' : '恒流对照 T'
   const samples = useMemo(() => rows.filter(row => Number.isFinite(row[1])), [rows])
   const option = useMemo<EChartsOption>(() => {
     const lines: LineSeriesOption[] = [first, second].map((name, index) => ({
@@ -93,13 +94,13 @@ export function TrendChart({ title, series, axis, rows, domain, comparison, band
         data: bands.map(([from, to]) => [{ xAxis: from }, { xAxis: to }]) }
     }
     if (comparison?.length) {
-      lines.push({ name: '恒流对照', type: 'line', showSymbol: false, connectNulls: false,
+      lines.push({ name: holdLabel, type: 'line', showSymbol: false, connectNulls: false,
         lineStyle: { type: 'dotted', width: 2 }, data: comparison })
     }
     return {
       animation: false,
       color: ['#69baff', '#f4bd73', '#c6a6ff'],
-      legend: { top: 0, textStyle: { color: '#d7e7f8' } },
+      legend: { top: 0, type: 'scroll', textStyle: { color: '#d7e7f8' } },
       grid: domain ? liveGrid : { top: 32, left: 8, right: 14, bottom: 35, containLabel: true },
       xAxis: { type: 'value', scale: true, min: domain?.[0], max: domain?.[1],
         interval: domain ? (domain[1] - domain[0]) / 6 : undefined, name: axis, nameLocation: 'middle', nameGap: 24,
@@ -113,7 +114,7 @@ export function TrendChart({ title, series, axis, rows, domain, comparison, band
         splitLine: { lineStyle: { color: '#30465d' } } },
       series: lines,
     }
-  }, [first, second, axis, rows, domain, comparison, bands, vertical])
+  }, [first, second, holdLabel, axis, rows, domain, comparison, bands, vertical])
 
   return <section aria-label={title} data-metric={metric}>
     <h4>{title}{vertical && <span className="cstr-y-scale">
@@ -123,7 +124,7 @@ export function TrendChart({ title, series, axis, rows, domain, comparison, band
       readingsOf={row=>{
         const values: [string, number][] = [[first, row[1]], [second, row[2]]]
         const hold = comparison?.find(([t, v]) => Math.abs(t-row[0]) < 1e-9 && Number.isFinite(v))
-        if (hold) values.push(['恒流对照', hold[1]])
+        if (hold) values.push([holdLabel, hold[1]])
         return values
       }}/>
   </section>
@@ -341,9 +342,9 @@ export function CstrLiveTrends({ session, run, samples, period, intervals }: {
       onDoubleClick={event => {
         if (plotPosition(event.target, event.clientX, event.clientY)) resetScale(true)
       }}>
-      <TrendChart title="釜内温度 (K)" series={['实际釜温', '设定值']} axis="仿真时间 (min)" rows={temperature} domain={domain}
+      <TrendChart title="釜内温度 T (K)" series={['实际釜温 T', '设定值 T_ref']} axis="仿真时间 t (min)" rows={temperature} domain={domain}
         metric="temperature" vertical={vertical.temperature} comparison={overlay.temperature} bands={overlay.bands} />
-      <TrendChart title="冷却液流量 (L/min)" series={['实际施加', '控制指令']} axis="仿真时间 (min)" rows={flow} domain={domain}
+      <TrendChart title="冷却液流量 Q_c (L/min)" series={['实际施加 Q_c', '控制指令 Q_c,cmd']} axis="仿真时间 t (min)" rows={flow} domain={domain}
         metric="flow" vertical={vertical.flow} comparison={overlay.flow} bands={overlay.bands} />
     </div>
     {!!(overlay.bands.length || overlay.temperature.length) && <p className="muted cstr-pulse-key">

@@ -251,8 +251,9 @@ export function DnnMpcPage({ visible }: { visible: boolean }) {
       cursor = -1,
       run = ''
     async function poll() {
+      let h: Awaited<ReturnType<typeof ensureHandle>> | undefined
       try {
-        const h = await ensureHandle()
+        h = await ensureHandle()
         const ticket = commandRevision.current
         let v = await owned<Snapshot>(h, '?after=' + cursor)
         if (!alive) return
@@ -278,7 +279,8 @@ export function DnnMpcPage({ visible }: { visible: boolean }) {
         timer = window.setTimeout(poll, 350)
       } catch (e) {
         if (!alive) return
-        if (e instanceof ApiError && e.status === 404) {
+        const current = dnnOwner.stored()
+        if (e instanceof ApiError && e.status === 404 && h && current?.id === h.id && current.owner === h.owner) {
           saveHandle(emptyHandle)
           lastSnapshot.current = null
           setSnap(null)
@@ -481,13 +483,13 @@ export function DnnMpcPage({ visible }: { visible: boolean }) {
                   <div className="cstr-readout">
                     <strong>测试集 RMSE</strong>
                     <span>
-                      单步 (C, T, Tc)　
+                      单步 (C, T, T_c)　
                       {task.result.test.one_rmse
                         .map((n) => n.toPrecision(3))
                         .join(' / ')}
                     </span>
                     <span>
-                      滚动 (C, T, Tc)　
+                      滚动 (C, T, T_c)　
                       {task.result.test.rollout_rmse
                         .map((n) => n.toPrecision(3))
                         .join(' / ')}

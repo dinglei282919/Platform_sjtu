@@ -32,7 +32,7 @@ class ComparisonTrendWindow:
 
     def pan(self, first_min):
         first = max(1-TREND_INTERVALS, min(self.latest, round(first_min/SAMPLE_MIN)))
-        if self.latest >= 0 and first != self.start:
+        if self.latest >= 0 and first != (self.start if self.first is None else self.first):
             self.first = first
             self.inspect(min(self.latest, first+TREND_INTERVALS-1))
 

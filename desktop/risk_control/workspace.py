@@ -1,6 +1,5 @@
 """Route desktop risk-control pages and manage their shared service."""
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
 from platform_core.risk_control import FDI_TITLE, HEALING_TITLE, NAVIGATION, REPLAY_TITLE
 from platform_core.risk_control.service import ControlService
@@ -8,26 +7,7 @@ from platform_core.task_manager import TaskManager
 
 from .controls import control_page_style
 from .dnn_mpc_page import DnnMpcPage
-from .layout import label
-
-
-def overview_page():
-    page = QWidget()
-    outer = QVBoxLayout(page)
-    outer.setContentsMargins(0, 0, 0, 0)
-    card = QFrame()
-    card.setObjectName("deferred")
-    layout = QVBoxLayout(card)
-    layout.setContentsMargins(18, 28, 18, 28)
-    texts = (("综合仿真展示待接入", "heading"),
-             ("从顶部“风险管控优化决策”菜单可分别运行 DNN-MPC、自愈控制、FDI 和重放控制试验。", "guide"))
-    for text, role in texts:
-        line = label(text, role)
-        line.setAlignment(Qt.AlignCenter)
-        layout.addWidget(line)
-    outer.addWidget(card)
-    outer.addStretch()
-    return page
+from .integrated_page import IntegratedPage
 
 
 class RiskWorkspace(QWidget):
@@ -42,7 +22,8 @@ class RiskWorkspace(QWidget):
         self.pages = QStackedWidget()
         shell.addWidget(self.pages)
         self.dnn_mpc_page = DnnMpcPage(self.service)
-        self.pages.addWidget(overview_page())
+        self.integrated_page = IntegratedPage(getattr(self.service, "integrated", None))
+        self.pages.addWidget(self.integrated_page)
         self.pages.addWidget(self.dnn_mpc_page)
         self.healing_page = None
         self.fdi_page = None
@@ -73,6 +54,7 @@ class RiskWorkspace(QWidget):
             self.dnn_mpc_page.open_control()
 
     def shutdown(self):
+        self.integrated_page.shutdown()
         for page in (self.dnn_mpc_page, self.healing_page, self.fdi_page, self.replay_page):
             if page is not None:
                 page.stop_display()

@@ -225,16 +225,17 @@ class ReplayPage(StagePage):
             self.diagram.load(QByteArray(view["svg"].encode("utf-8")))
             self.diagram.renderer().setAspectRatioMode(Qt.KeepAspectRatio)
             signals = (f"{view['link']}　接收 {view['received']}　样本源 {view['source']}　{view['action']}\n"
-                       f"釜温 · 本拍 {view['local']} / 观测器 {view['observed']}　"
-                       f"夹套出口 · 本拍 {view['jacket']} / 观测器 {view['jacket_observed']}")
+                       f"釜温 · 本拍 T_m(k) {view['local']} / 观测器 T_m(j) {view['observed']}\n"
+                       f"夹套出口温度 · 本拍 T_c,m(k) {view['jacket']} / 观测器 T_c,m(j) {view['jacket_observed']}")
             if arm in ("candidate", "continuous"):
                 signals += f"\n本地重估 · {view['local_mode']}"
                 if view['local_prediction'] != "—":
-                    signals += f"　釜温预测 {view['local_prediction']}　实测减预测 {view['local_residual']}"
+                    signals += f"　预测釜温 T_pred {view['local_prediction']}　实测减预测 T_m − T_pred {view['local_residual']}"
                     if arm == "candidate":
                         signals += f"　同向越限 {view['local_streak']}"
             self.signals.setText(signals)
-            self.flow.setText(f"补偿前（PI） {view['base']}　附加 {view['comp']}　补偿后（下发） {view['final']}")
+            self.flow.setText(f"补偿前基础流量 u_PI {view['base']}　附加流量 Δu {view['comp']}　"
+                              f"补偿后下发指令 Q_c,cmd {view['final']}")
             self.cursor_label.setText(("历史" if pinned else "实时")+f" · #{point['seq']} · {point['t']:.1f} min　"
                                       +data["phase_label"]+"　"+DEMO_CASES[data["scenario"]])
             with QSignalBlocker(self.position):
@@ -255,6 +256,8 @@ class ReplayPage(StagePage):
         if observation_title != self.charts[0].title:
             self.charts[0].title = observation_title
             self.charts[0].setAccessibleName(observation_title)
+            for series, signal in zip(self.charts[0].lines, observation["lines"]):
+                series.setName(signal["name"])
             self.charts[0].reset_y_scale()
         samples = [r for r in data["samples"] if r["t"] >= domain[0]-1e-9]
         for chart,spec in zip([*self.charts, self.heat_chart], [observation, *CHARTS[1:], HEAT_CHART]):

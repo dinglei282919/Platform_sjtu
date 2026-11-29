@@ -200,11 +200,11 @@ class DnnMpcPage(ControlTabWidget):
         cfg = Settings(reference=433.0)
         self.controls = {
             "horizon": field(form, "预测时域", 3, 40, cfg.horizon),
-            "flow_min": field(form, "最小流量 (L/min)", 95, 148.55, cfg.flow_min, 1, 2),
-            "flow_max": field(form, "最大流量 (L/min)", 148.56, 200, cfg.flow_max, 1, 2),
+            "flow_min": field(form, "最小冷却流量 Q_c (L/min)", 95, 148.55, cfg.flow_min, 1, 2),
+            "flow_max": field(form, "最大冷却流量 Q_c (L/min)", 148.56, 200, cfg.flow_max, 1, 2),
             "move_weight": field(form, "流量变化权重", 0.005, 5, cfg.move_weight, 0.01, 3),
             "speed": field(form, "推进倍率", 0.25, 10, cfg.speed, 0.25, 2),
-            "reference": field(form, "釜温设定 (K)", 428, 434, cfg.reference, 0.25, 3)}
+            "reference": field(form, "釜温设定 T_ref (K)", 428, 434, cfg.reference, 0.25, 3)}
         for key, box in self.controls.items():
             describe_number(form, key, box)
         self.running_values = {key: RunningValue(form, box) for key, box in self.controls.items()}
@@ -280,8 +280,8 @@ class DnnMpcPage(ControlTabWidget):
         pane.addLayout(FlowRow(self.history_label, self.history_position, span_group, self.reset_scale, self.follow,
                                grow=self.history_position))
         pane.addWidget(label("在绘图区内按住左键拖动可平移曲线，双击恢复默认实时视图。滚轮滚动页面，Shift + 滚轮缩放当前纵轴。", "guide"))
-        self.temp = Trend("釜内温度 (K)", ("实际釜温", "设定值"), "仿真时间 (min)", "K")
-        self.flow = Trend("冷却液流量 (L/min)", ("实际施加", "控制指令"), "仿真时间 (min)", "L/min")
+        self.temp = Trend("釜内温度 T (K)", ("实际釜温 T", "设定值 T_ref"), "仿真时间 (min)", "K")
+        self.flow = Trend("冷却液流量 Q_c (L/min)", ("实际流量 Q_c", "控制指令 Q_c,cmd"), "仿真时间 (min)", "L/min")
         for chart in (self.temp, self.flow):
             chart.setMinimumHeight(260)
             chart.pan_to.connect(self._drag_time)
@@ -289,7 +289,7 @@ class DnnMpcPage(ControlTabWidget):
             chart.scale_changed.connect(self._sync_scale_button)
             pane.addWidget(chart.heading)
             pane.addWidget(chart)
-        self.pulse_key = label("阴影为扰动施加时段，恒流对照保持施加前的冷却液流量。", "guide")
+        self.pulse_key = label("阴影为扰动施加时段，恒流对照保持施加前的冷却液流量 Q_c。", "guide")
         self.pulse_key.hide()
         pane.addWidget(self.pulse_key)
         self.control_msg = label("", "guide")
@@ -469,7 +469,8 @@ class DnnMpcPage(ControlTabWidget):
         self.pulse_key.setVisible(bool(bands or groups))
         for chart, actual, target, column in ((self.temp, "T", "T_ref", 1), (self.flow, "Qc", "Qc_cmd", 2)):
             curves = [[(point[0], point[column]) for point in group] for group in groups]
-            chart.draw([(r["t"], r[actual], r[target]) for r in rows], domain, curves, bands, context=self.last_run)
+            chart.draw([(r["t"], r[actual], r[target]) for r in rows], domain, curves, bands,
+                       context=self.last_run, group_label="恒流对照 T" if actual == "T" else "恒流对照 Q_c")
         self.history_position.setRange(1-span, max(0, self.last_seq-1))
         self.history_position.setValue(first)
         self.follow.setEnabled(self.pinned is not None)
@@ -500,8 +501,8 @@ class DnnMpcPage(ControlTabWidget):
                         m = result["test"]
                         reasons = result.get("validation", {}).get("reasons", [])
                         self.metrics.setText("\n".join((
-                            "测试集 RMSE", f"单步 (C, T, Tc)　{format_values(m['one_rmse'])}",
-                            f"滚动 (C, T, Tc)　{format_values(m['rollout_rmse'])}",
+                            "测试集 RMSE", f"单步 (C, T, T_c)　{format_values(m['one_rmse'])}",
+                            f"滚动 (C, T, T_c)　{format_values(m['rollout_rmse'])}",
                             f"模型　{result['model'] or '验证未通过'}", *reasons)))
                         self.metrics.show()
                         self.reload_models()
@@ -549,14 +550,14 @@ class DnnMpcPage(ControlTabWidget):
         self.trial_label.setVisible(bool(results))
         if results:
             self.trial_label.setText(results)
-            self.trial_label.setToolTip("阴影为扰动施加区间。恒流对照保持施加前的冷却液流量。")
+            self.trial_label.setToolTip("阴影为扰动施加区间。恒流对照保持施加前的冷却液流量 Q_c。")
         model_title = "默认 CSTR 模型" if snap["model"] == self.default_model_version else "当前模型"
         control = presentation.control_status(snap)
         self.control_alarm.setText(control["message"])
         self.control_alarm.setStyleSheet("color: #ffbe78;" if control["active"] else "")
         self.control_alarm.setVisible(bool(control["message"]))
         self.status_label.show_state(state, STATUS[state], f"仿真时间 {live['t']:.2f} min",
-                                     f"温度偏差 {live['T']-live['T_ref']:.2f} K",
+                                     f"釜温偏差 T − T_ref {live['T']-live['T_ref']:.2f} K",
                                      f"{model_title}　{snap['model']}", control["timing"])
         self.simulation_page.show_simulation_state(state, live["t"])
         allowed = {"ready": {"model", "reset", "reference", "end"}, "running": {"model", "reset", "reference", "end"},

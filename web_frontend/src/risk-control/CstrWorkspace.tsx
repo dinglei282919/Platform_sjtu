@@ -5,6 +5,7 @@ import { DNN_TITLE, DnnMpcPage } from './DnnMpcPage'
 import { HEALING_TITLE, HealingPage } from './HealingPage'
 import { FDI_TITLE, FdiPage } from './FdiPage'
 import { REPLAY_TITLE, ReplayPage } from './ReplayPage'
+import { IntegratedPage } from './IntegratedPage'
 import './risk-control.css'
 
 export type RiskId =
@@ -49,11 +50,6 @@ export function CstrWorkspace({ active }: { active: RiskId }) {
     {active === 'self-healing' && <HealingPage />}
     {active === 'fdi' && <FdiPage />}
     {active === 'replay' && <ReplayPage />}
-    {active === 'risk-overview' && <Page title="综合仿真展示">
-      <section className="deferred">
-        <h3>综合仿真展示待接入</h3>
-        <p>从顶部“风险管控优化决策”菜单可分别运行 DNN-MPC、自愈控制、FDI 和重放控制试验。</p>
-      </section>
-    </Page>}
+    {active === 'risk-overview' && <IntegratedPage />}
   </CstrPageBoundary>
 }

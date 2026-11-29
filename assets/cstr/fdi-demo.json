@@ -9,27 +9,27 @@
     "comparison": "两组 PI 参数相同。未补偿组直接使用主釜温读数，已补偿组使用校验后的反馈。阴影标出样本生效区间。",
     "charts": [
       {
-        "title": "釜温观测与估计", "unit": "K",
+        "title": "釜温 T 的观测与估计", "unit": "K",
         "note": "取已补偿组同一时刻的主釜温读数、仿真真值和由夹套测温校正的独立估计。",
         "signals": [
-          {"name": "观测值", "group": "guard", "key": "Tm", "color": "#ffbd72"},
-          {"name": "真实值", "group": "guard", "key": "T", "color": "#97dca0"},
-          {"name": "估计值", "group": "guard", "key": "witness", "color": "#79baff", "dashed": true}
+          {"name": "观测值 T_m", "group": "guard", "key": "Tm", "color": "#ffbd72"},
+          {"name": "真实值 T", "group": "guard", "key": "T", "color": "#97dca0"},
+          {"name": "夹套校正估计 T̂^(c)", "group": "guard", "key": "witness", "color": "#79baff", "dashed": true}
         ]
       },
       {
-        "title": "控制作用 · 冷却阀流量指令", "unit": "L/min",
+        "title": "控制作用 · 冷却阀流量指令 Q_c,cmd", "unit": "L/min",
         "signals": [
-          {"name": "未补偿", "group": "raw", "key": "Qc_cmd", "color": "#ffbd72", "dashed": true},
-          {"name": "已补偿", "group": "guard", "key": "Qc_cmd", "color": "#79baff"}
+          {"name": "未补偿 · Q_c,cmd", "group": "raw", "key": "Qc_cmd", "color": "#ffbd72", "dashed": true},
+          {"name": "已补偿 · Q_c,cmd", "group": "guard", "key": "Qc_cmd", "color": "#79baff"}
         ]
       },
       {
-        "title": "被控目标 · 真实釜温", "unit": "K",
+        "title": "被控目标 · 真实釜温 T", "unit": "K",
         "signals": [
-          {"name": "未补偿", "group": "raw", "key": "T", "color": "#ffbd72", "dashed": true},
-          {"name": "已补偿", "group": "guard", "key": "T", "color": "#79baff"},
-          {"name": "设定值", "group": "guard", "key": "T_ref", "color": "#a5b6c6", "dashed": true}
+          {"name": "未补偿 · T", "group": "raw", "key": "T", "color": "#ffbd72", "dashed": true},
+          {"name": "已补偿 · T", "group": "guard", "key": "T", "color": "#79baff"},
+          {"name": "设定值 T_ref", "group": "guard", "key": "T_ref", "color": "#a5b6c6", "dashed": true}
         ]
       }
     ]
@@ -45,27 +45,27 @@
     "comparison": "两组使用相同的两层控制器。未补偿组关闭釜侧和夹套侧补偿，已补偿组同时启用两项。阴影标出样本生效区间。",
     "charts": [
       {
-        "title": "夹套出口温度观测与估计", "unit": "K",
+        "title": "夹套出口温度 T_c 的观测与估计", "unit": "K",
         "note": "取已补偿组同一时刻的夹套测温与仿真真值。估计值是上一拍对本拍的名义预测，首拍留空。",
         "signals": [
-          {"name": "观测值", "group": "full", "key": "Tcm", "color": "#ffbd72"},
-          {"name": "真实值", "group": "full", "key": "Tc", "color": "#97dca0"},
-          {"name": "估计值", "group": "full", "key": "prior_dnn_Tc", "color": "#79baff", "dashed": true}
+          {"name": "观测值 T_c,m", "group": "full", "key": "Tcm", "color": "#ffbd72"},
+          {"name": "真实值 T_c", "group": "full", "key": "Tc", "color": "#97dca0"},
+          {"name": "上一拍对本拍的预测 T̄_c", "group": "full", "key": "prior_dnn_Tc", "color": "#79baff", "dashed": true}
         ]
       },
       {
-        "title": "控制作用 · 冷却阀流量指令", "unit": "L/min",
+        "title": "控制作用 · 冷却阀流量指令 Q_c,cmd", "unit": "L/min",
         "signals": [
-          {"name": "未补偿", "group": "bare", "key": "Qc_cmd", "color": "#ffbd72", "dashed": true},
-          {"name": "已补偿", "group": "full", "key": "Qc_cmd", "color": "#79baff"}
+          {"name": "未补偿 · Q_c,cmd", "group": "bare", "key": "Qc_cmd", "color": "#ffbd72", "dashed": true},
+          {"name": "已补偿 · Q_c,cmd", "group": "full", "key": "Qc_cmd", "color": "#79baff"}
         ]
       },
       {
-        "title": "被控目标 · 真实釜温", "unit": "K",
+        "title": "被控目标 · 真实釜温 T", "unit": "K",
         "signals": [
-          {"name": "未补偿", "group": "bare", "key": "T", "color": "#ffbd72", "dashed": true},
-          {"name": "已补偿", "group": "full", "key": "T", "color": "#79baff"},
-          {"name": "设定值", "group": "full", "key": "T_ref", "color": "#a5b6c6", "dashed": true}
+          {"name": "未补偿 · T", "group": "bare", "key": "T", "color": "#ffbd72", "dashed": true},
+          {"name": "已补偿 · T", "group": "full", "key": "T", "color": "#79baff"},
+          {"name": "设定值 T_ref", "group": "full", "key": "T_ref", "color": "#a5b6c6", "dashed": true}
         ]
       }
     ]

@@ -1,5 +1,6 @@
 import type { EChartsOption, LineSeriesOption } from 'echarts'
 import { SampleChart } from './SampleChart'
+import { variableLabel, variableLegend } from './variableLabel'
 import {trendGrid, useTrendGestures, type Range} from './trendGestures'
 
 export type SamplePosition = {run:string; at:number; first?:number}
@@ -15,6 +16,17 @@ export function comparisonDomain(at:number, period:number, first?:number):Range 
 export function pannedPosition(run:string, latest:number, firstMin:number, period:number):SamplePosition {
   const first = Math.max(1-windowSamples, Math.min(Math.max(0,latest),Math.round(firstMin/period)))
   return {run, first, at:Math.min(Math.max(0,latest),first+windowSamples-1)}
+}
+
+// Only preview recorded intervals that the displayed frame actually contains. The
+// unexecuted space before sample zero and beyond the run's last sample is still pannable.
+export function bufferedPanDomain(current:Range, requestedFirst:number, period:number,
+  firstSample:number, lastSample:number, runLast:number):Range {
+  const first = Math.round(current[0]/period)
+  const earliest = firstSample === 0 ? 1-windowSamples : firstSample
+  const latest = lastSample === runLast ? runLast : lastSample-windowSamples+1
+  const clamped = Math.max(Math.min(earliest,first),Math.min(Math.max(latest,first),requestedFirst))
+  return comparisonDomain(lastSample,period,clamped)
 }
 
 export type ComparisonLine<Row> = {
@@ -35,12 +47,13 @@ type Props<Row> = {
   intervals: ReadonlyArray<readonly [start: number, stop: number | null]>
   domain?: Range
   vertical?: Range
+  mathLabels?: boolean
 }
 
 const textStyle = { color: '#a9c1d5', fontSize: 11, hideOverlap: true }
 
 export function ComparisonTrend<Row extends { t: number }>({
-  title, unit, note, rows, lines, period, intervals, domain, vertical,
+  title, unit, note, rows, lines, period, intervals, domain, vertical, mathLabels,
 }: Props<Row>) {
   if ((!rows.length && !domain) || !lines.length) return null
   const samples = domain ? rows.filter(row=>row.t>=domain[0]-1e-9 && row.t<=domain[1]+1e-9) : rows
@@ -76,11 +89,12 @@ export function ComparisonTrend<Row extends { t: number }>({
   }
   const option: EChartsOption = {
     animation: false, color: lines.map(line => line.color), series,
-    legend: { top: 1, type: 'scroll', textStyle: {color:'#c9dbe9', fontSize:11} },
+    legend: { top: 1, type: 'scroll', formatter: mathLabels ? variableLegend.formatter : undefined,
+      textStyle: {color:'#c9dbe9', fontSize:11, rich: mathLabels ? variableLegend.rich : undefined} },
     grid: trendGrid,
     xAxis: {
       type: 'value', min: domain?.[0] ?? first, max: domain?.[1] ?? Math.max(first + period, last),
-      name: '仿真时间 (min)', nameLocation: 'middle', nameGap: 26,
+      name: '仿真时间 t (min)', nameLocation: 'middle', nameGap: 26,
       axisLabel: textStyle, nameTextStyle: textStyle, splitLine: { show: false },
     },
     yAxis: { type: 'value', scale: true, min:yRange?.[0], max:yRange?.[1], axisLabel: textStyle,
@@ -95,17 +109,19 @@ export function ComparisonTrend<Row extends { t: number }>({
     return values
   }
   return <section className="cstr-trend-panel cstr-comparison-trend">
-    <h3>{title} ({unit}){vertical && <span className="cstr-y-scale">
+    <h3>{mathLabels ? variableLabel(title) : title} ({unit}){vertical && <span className="cstr-y-scale">
       纵轴 {Number(vertical[0].toPrecision(7))}–{Number(vertical[1].toPrecision(7))} {unit}</span>}</h3>
     {note && <p className="cstr-data-help">{note}</p>}
     <SampleChart option={option} height={235} samples={samples} timeOf={row => row.t}
-      readingsOf={readings} unit={unit}/>
+      readingsOf={readings} unit={unit} mathLabels={mathLabels}/>
   </section>
 }
 
-export type TrendNavigation = {domain:Range; pan:(firstMin:number)=>void; restore:()=>void}
+export type TrendNavigation = {
+  domain:Range; pan:(firstMin:number)=>void; restore:()=>void; beginPan?:(plot:HTMLElement)=>void; endPan?:()=>void
+}
 
 export function InteractiveComparisonTrend<Row extends {t:number}>(props:Props<Row> & TrendNavigation) {
-  const {vertical,plotProps}=useTrendGestures(props.domain, props.pan, props.restore)
+  const {vertical,plotProps}=useTrendGestures(props.domain, props.pan, props.restore, props.beginPan, props.endPan)
   return <div {...plotProps}><ComparisonTrend {...props} vertical={vertical}/></div>
 }

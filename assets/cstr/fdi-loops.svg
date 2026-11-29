@@ -15,9 +15,9 @@
    <text x="70" y="65">釜温测点</text><text x="306" y="65">@@SELECTMODE@@</text>
    <text x="507" y="65">温控 PI</text><text x="692" y="65">冷却阀</text>
    <text x="70" y="153">反应釜与夹套</text><text x="306" y="153">夹套测温 EKF</text>
-   <g font-size="12"><text x="183" y="51">主釜温读数</text><text x="417" y="51">有效反馈</text><text x="598" y="51">流量指令</text>
-    <text x="182" y="140">夹套出口测温</text><text x="349" y="108">独立估计</text><text x="507" y="125">釜温设定</text>
-    <text x="395" y="187">上一拍阀后流量回读</text><text x="588" y="213">实际冷却流量</text></g>
+   <g font-size="12"><text x="183" y="51">主釜温读数 T_m</text><text x="417" y="51">采纳反馈 T_fb</text><text x="598" y="51" font-size="11">流量指令 Q_c,cmd</text>
+    <text x="182" y="140" font-size="11">夹套出口测温 T_c,m</text><text x="313" y="108" text-anchor="start">独立估计 T̂^(c)</text><text x="507" y="125">釜温设定 T_ref</text>
+    <text x="395" y="187">上一拍阀后流量回读 Q_c^read</text><text x="588" y="213">实际冷却流量 Q_c</text></g>
    <g opacity="@@MEASUREMARK@@"><path d="M126 60H239" fill="none" stroke="#b54f2d" stroke-width="@@SIGNALWIDTH@@" stroke-dasharray="@@SIGNALDASH@@"/>
     <text x="183" y="26" fill="#923c21">@@SIGNALLABEL@@</text></g>
   </g>
@@ -34,15 +34,15 @@
     <path d="M270 141V166 m-4 -7 4 7 4 -7 M335 184H498V143 m-4 7 4 -7 4 7"/>
     <path d="M573 121H672 m-7 -4 7 4 -7 4 M710 141V210H68V143 m-4 7 4 -7 4 7"/>
    </g>
-   <text x="68" y="42">可信釜温</text><text x="68" y="58">可信夹套测温</text>
+   <text x="68" y="42" font-size="12">可信釜温 T_m</text><text x="68" y="58" font-size="12">夹套测温 T_c,m</text>
    <text x="270" y="50">物料与热平衡观测</text><text x="498" y="42">釜侧控制与目标滤波</text><text x="498" y="58" font-size="11">@@OUTERMODE@@</text>
    <text x="68" y="126">反应釜与夹套</text><text x="270" y="118">冻结 DNN</text><text x="270" y="134" font-size="11">测温与本地指令</text>
    <text x="498" y="126">夹套侧控制与限幅</text><text x="710" y="126">冷却阀</text><text x="270" y="189">RBF 与鲁棒补偿</text>
-   <g font-size="11"><text x="443" y="14">釜温设定</text><text x="165" y="37">两路测温</text><text x="378" y="38">热负荷估计</text><text x="312" y="87">浓度估计</text>
-    <text x="549" y="87">下一拍夹套目标</text><text x="379" y="109">预测、斜率</text><text x="347" y="157">上拍预测与本拍测温</text>
-    <text x="420" y="177">@@INNERMODE@@</text><text x="623" y="111">流量指令</text><text x="615" y="202">实际冷却流量</text></g>
+   <g font-size="11"><text x="466" y="14" text-anchor="end">釜温设定 T_ref</text><text x="165" y="37">两路测温</text><text x="378" y="38">热负荷估计 ŵ_T</text><text x="278" y="87" text-anchor="start">浓度估计 Ĉ</text>
+    <text x="506" y="87" text-anchor="start">下一拍夹套目标 T_c,r</text><text x="379" y="94">夹套预测 T̄_c</text><text x="379" y="110">局部斜率 G_k</text><text x="279" y="157" text-anchor="start">上拍预测 T̄_c 与本拍测温 T_c,m</text>
+    <text x="420" y="177">@@INNERMODE@@</text><text x="623" y="111">流量指令 Q_c,cmd</text><text x="615" y="202">实际冷却流量 Q_c</text></g>
    <g opacity="@@EXECMARK@@"><path d="M573 121H672" fill="none" stroke="#b54f2d" stroke-width="@@SIGNALWIDTH@@" stroke-dasharray="@@SIGNALDASH@@"/>
-    <text x="642" y="88" fill="#923c21">@@SIGNALLABEL@@</text></g>
+    <text x="740" y="88" text-anchor="end" fill="#923c21">@@SIGNALLABEL@@</text></g>
   </g>
   <g opacity="@@PILOOP@@">
    <g fill="#edf4f8" stroke="#728a99" stroke-width="1.5">
@@ -54,7 +54,7 @@
     <path d="M682 114V165H72V116 m-4 7 4 -7 4 7 M278 45V70 m-4 -7 4 7 4 -7"/>
    </g>
    <text x="72" y="98">釜温测点</text><text x="278" y="98">普通 PI</text><text x="484" y="98">冷却阀</text><text x="682" y="98">反应釜与夹套</text>
-   <g font-size="12"><text x="175" y="80">主釜温读数</text><text x="385" y="80">流量指令</text><text x="575" y="80">实际流量</text><text x="278" y="36">釜温设定</text></g>
+   <g font-size="12"><text x="175" y="80">主釜温读数 T_m</text><text x="385" y="80">流量指令 Q_c,cmd</text><text x="575" y="80">实际流量 Q_c</text><text x="278" y="36">釜温设定 T_ref</text></g>
    <g opacity="@@MEASUREMARK@@"><path d="M126 93H223" stroke="#b54f2d" stroke-width="@@SIGNALWIDTH@@" stroke-dasharray="@@SIGNALDASH@@"/><text x="164" y="59" fill="#923c21">@@SIGNALLABEL@@</text></g>
    <g opacity="@@EXECMARK@@"><path d="M331 93H440" stroke="#b54f2d" stroke-width="@@SIGNALWIDTH@@" stroke-dasharray="@@SIGNALDASH@@"/><text x="387" y="59" fill="#923c21">@@SIGNALLABEL@@</text></g>
   </g>

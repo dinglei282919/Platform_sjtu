@@ -14,9 +14,9 @@ from .cstr import (FLOW_LIMITS, INLET, INTEGRATION_MIN, NOMINAL, NOMINAL_FLOW, S
 GROUPS = {"normal": "正常 PI", "fault": "退化 PI", "scsc": "退化 PI + SCSC", "ccsc": "退化 PI + CCSC"}
 SCENARIOS = {"catalyst": "轻微催化失活", "htc": "夹套换热衰减"}
 MODES = {"event": "逐采样事件触发", "batch": "10 min 批均值"}
-SIGNALS = {"C": ["釜内浓度", "mol/L"], "T": ["釜内温度", "K"], "Tc": ["夹套出口温度", "K"],
-           "Ci": ["进料浓度", "mol/L"], "Ti": ["进料温度", "K"], "Tci": ["冷却液入口温度", "K"],
-           "Qc": ["冷却液流量", "L/min"]}
+SIGNALS = {"C": ["釜内浓度 C", "mol/L"], "T": ["釜内温度 T", "K"], "Tc": ["夹套出口温度 T_c", "K"],
+           "Ci": ["进料浓度 C_i", "mol/L"], "Ti": ["进料温度 T_i", "K"], "Tci": ["冷却液入口温度 T_ci", "K"],
+           "Qc": ["冷却液流量 Q_c", "L/min"]}
 LOWER = np.array([0.2, 280., 250.])
 UPPER = np.array([2., 420., 410.])
 LIMIT = 0.005 * INLET

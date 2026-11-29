@@ -91,3 +91,14 @@ test('pan keeps the cursor on a recorded sample and leaves uncomputed time blank
   assert.deepEqual(Array.from(frame.option.series[0].markArea.data[0], p=>p.xAxis),[.4,.5])
   assert.ok(chart([], [], {domain:[0,12]}))
 })
+
+test('preview holds at the loaded history boundaries until the requested frame arrives', () => {
+  const {bufferedPanDomain} = component
+  const domain = (first, from, to, end) => Array.from(
+    bufferedPanDomain([120,240],first,1,from,to,end))
+  assert.deepEqual(domain(100,80,239,300),[100,220])
+  assert.deepEqual(domain(10,80,239,300),[80,200])
+  assert.deepEqual(domain(150,80,239,300),[120,240])
+  assert.deepEqual(domain(239,80,239,239),[239,359])
+  assert.deepEqual(domain(-119,0,239,239),[-119,1])
+})

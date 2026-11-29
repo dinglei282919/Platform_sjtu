@@ -4,6 +4,7 @@ import processSvg from '../../../assets/cstr/process.svg?raw'
 
 const diagram = { __html: processSvg }
 const token = /@@([A-Z]+)@@/g
+const branchLabels = new Set(['MEASURELABEL', 'EXECLABEL', 'OBSLABEL'])
 type Label = { node: SVGTextElement; format: string }
 type Props = { display: Record<string, string>; appliedFlow: number; running: boolean }
 
@@ -33,7 +34,8 @@ export function CstrProcessDiagram({ display, appliedFlow, running }: Props) {
 
   useLayoutEffect(() => {
     for (const { node, format } of labels.current) {
-      const text = format.replace(token, (_, key: string) => display[key] ?? '—')
+      const text = format.replace(token, (_, key: string) =>
+        display[key] ?? (branchLabels.has(key) ? display.SIGNALLABEL ?? '' : '—'))
       if (node.textContent !== text) node.textContent = text
     }
     for (const {node, name, key} of attributes.current) {
@@ -50,8 +52,9 @@ export function CstrProcessDiagram({ display, appliedFlow, running }: Props) {
     coolant?.updatePlaybackRate(rate)
   }, [appliedFlow])
 
+  const marker = Array.from(branchLabels, key => display[key]).filter(Boolean).join('、') || display.SIGNALLABEL || ''
   return <div ref={host} className="cstr-diagram" role="img" aria-label="夹套式 CSTR 实时工艺图"
-    aria-description={`釜内温度 ${display.TEMP} K，夹套出口温度 ${display.JACKET} K，实际冷却液流量 ${display.FLOW} L/min　${display.SIGNALLABEL??''}`}
+    aria-description={`釜内温度 T ${display.TEMP} K，夹套出口温度 T_c ${display.JACKET} K，实际冷却液流量 Q_c ${display.FLOW} L/min　${marker}`}
     data-running={running} dangerouslySetInnerHTML={diagram} />
 }
 

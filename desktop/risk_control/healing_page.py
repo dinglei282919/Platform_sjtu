@@ -93,13 +93,13 @@ class HealingPage(StagePage):
         self.running_references, self.running_widths = [], []
         for i, key in enumerate(STATE_NAMES):
             bands = FieldGrid(self.parameters)
-            unit = SIGNALS[key][1]
+            name, unit = SIGNALS[key]
             step = 0.0001 if i == 0 else 0.1
             limits = TRIGGER_LIMITS[key]
             ref_min, ref_max = limits["reference"]
-            center = field(bands, f"{key} 参考点 ({unit})", ref_min, ref_max, defaults.references[i], step, 12)
+            center = field(bands, f"{name} 参考点 ({unit})", ref_min, ref_max, defaults.references[i], step, 12)
             bands.add_hint(center, f"可输入范围 {ref_min:g} 至 {ref_max:g} {unit}")
-            box = field(bands, f"{key} 半宽 ({unit})", *limits["half_width"], defaults.widths[i], step, 12)
+            box = field(bands, f"{name} 半宽 ({unit})", *limits["half_width"], defaults.widths[i], step, 12)
             note = bands.add_hint(box, "")
             self.references.append(center)
             self.widths.append(box)
@@ -172,7 +172,7 @@ class HealingPage(StagePage):
         self.charts, self.markers = {}, {}
         for key, (name, unit) in SIGNALS.items():
             output = key in STATE_NAMES
-            labels = [*GROUPS.values(), "下限", "上限"] if output else (["实际流量", "下限", "上限"] if key=="Qc" else ["实际入口"])
+            labels = [*GROUPS.values(), "下限", "上限"] if output else (["实际流量 Q_c", "下限", "上限"] if key=="Qc" else [f"实际{name}"])
             chart = Trend(f"{name} ({unit})", labels, "仿真时间 (min)", unit)
             chart.setMinimumHeight(220)
             for j, series in enumerate(chart.lines):
@@ -339,8 +339,9 @@ class HealingPage(StagePage):
         self.diagram.set_sample(dict(v, seq=latest["seq"]), (snap["run"],group), snap["status"]=="running")
         first_update = snap["metrics"]["groups"][group]["first_update"]
         first_label = "—" if first_update is None else f"{first_update:.1f} min"
-        self.readout.setText(f"当前越限 {'、'.join(v['outside']) or '无'}　退化后首次触发 {first_label}　"
-                             f"活性系数 {v['a']:.4f}　换热系数 {v['b']:.4f}")
+        outside = "、".join(SIGNALS[key][0] for key in v["outside"]) or "无"
+        self.readout.setText(f"当前越限 {outside}　退化后首次触发 {first_label}　"
+                             f"活性系数 a {v['a']:.4f}　换热系数 b {v['b']:.4f}")
         for i, row in enumerate(display["metrics"]):
             for j, item in enumerate(row):
                 existing = self.table.item(i,j)

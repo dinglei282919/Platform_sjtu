@@ -144,7 +144,7 @@ def control_page_style(root):
     QWidget#ROOT QTabBar::tab:selected { color: white; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #4493ce,stop:1 #276399); border-color: #73b9eb; }
     QWidget#ROOT QTabBar::tab:hover:!selected, QWidget#ROOT QPushButton:hover { background: #2c4f73; }
     QWidget#ROOT QFrame#cstrParameters, QWidget#ROOT QFrame#cstrDisplay { background: #0e213c; border: 1px solid #304c70; border-radius: 8px; }
-    QWidget#ROOT QLabel, QWidget#ROOT QCheckBox { background: transparent; color: #d8e7f8; font-size: 14px; }
+    QWidget#ROOT QLabel, QWidget#ROOT QCheckBox, QWidget#ROOT QRadioButton, QWidget#ROOT QToolButton { background: transparent; color: #d8e7f8; font-size: 14px; }
     QWidget#ROOT QLabel#heading { color: #d9edff; font-size: 17px; font-weight: bold; }
     QWidget#ROOT QLabel#subheading { color: #b9d8f2; font-size: 15px; font-weight: bold; }
     QWidget#ROOT QLabel#fieldLabel, QWidget#ROOT QLabel#guide { color: #bbd4e9; font-size: 13px; }

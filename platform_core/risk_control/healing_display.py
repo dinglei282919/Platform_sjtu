@@ -24,7 +24,7 @@ def effect_view(snapshot):
     name, unit = SIGNALS[signal]
     scenario = snapshot["config"]["scenario"]
     factor = FAULT_PROFILE[scenario][0]
-    factor_name = "催化活性" if factor == "a" else "换热能力"
+    factor_name = "催化活性 a" if factor == "a" else "换热能力 b"
     remaining = snapshot["latest"]["groups"]["fault"][factor]
     if onset is None:
         phase = "本轮未施加退化。" if snapshot["status"] == "ended" else "健康基线 · 等待手动施加退化。"
@@ -66,7 +66,8 @@ def effect_view(snapshot):
                                readout=f"仅 PI　{now[1]:+.{digits}f} {unit}　·　PI + {method.upper()}　"
                                        f"{now[column]:+.{digits}f} {unit}　·　{comparison}",
                                limits=[math.floor((low-margin)/tick)*tick, math.ceil((high+margin)/tick)*tick], tick=tick)
-    return dict(phase=phase, instruction=instruction, title=f"{name}偏差 ({unit})", unit=unit, methods=methods,
+    deviation = {"C": "釜内浓度偏差 ΔC", "T": "釜内温度偏差 ΔT"}[signal]
+    return dict(phase=phase, instruction=instruction, title=f"{deviation} ({unit})", unit=unit, methods=methods,
                 reference=f"零线是健康工况的{name}（{trace['reference']:.6g} {unit}），越接近零表示偏差越小。"
                           "两组都用 PI 调冷却流量，自愈组还可调整进料浓度、进料温度和冷却液入口温度。",
                 domain=[points[0][0], max(points[0][0]+10., now[0])])

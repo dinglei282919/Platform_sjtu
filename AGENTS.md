@@ -24,7 +24,7 @@ Framework.py -> main_interface.py -> 各功能 QWidget 页面
 | 虚假数据注入下的自适应控制 | `desktop/risk_control/fdi_page.py` |
 | 重放攻击下的自适应控制 | `desktop/risk_control/replay_page.py` |
 | 多变量过程自愈控制 | `desktop/risk_control/healing_page.py` |
-| 综合仿真展示 | `desktop/risk_control/workspace.py` 的综合页占位 |
+| 综合仿真展示 | `desktop/risk_control/integrated_page.py` 的固定闭环与场景面板 |
 | SDG-HAZOP | `sdg_hazop.py` |
 | 基于 GSPN-MC 模型的动态化 SIL 验证方法 | `sil_validation.py` |
 
@@ -97,7 +97,7 @@ BS 启动入口是：
 | 虚假数据注入下的自适应控制 | `desktop/risk_control/fdi_page.py` | `FdiPage.tsx` | `web_backend/services/fdi.py`、`/api/cstr/fdi/*` | `platform_core/risk_control/fdi.py` 与同目录的控制和会话实现。三张趋势图与演示样本共用 `assets/cstr/fdi-demo.json` |
 | 重放攻击下的自适应控制 | `desktop/risk_control/replay_page.py` | `ReplayPage.tsx` | `web_backend/services/replay.py`，`/api/cstr/replay/*` | `platform_core/risk_control/{replay,replay_session,replay_display}.py` |
 | 多变量过程自愈控制 | `desktop/risk_control/healing_page.py` | `HealingPage.tsx` | `web_backend/services/healing.py`，`/api/cstr/healing/*` | `platform_core/risk_control/{healing,healing_display,healing_metrics,healing_session}.py` |
-| 综合仿真展示 | `desktop/risk_control/workspace.py` | `CstrWorkspace.tsx` | 共享导航，综合运行器待接入 | 各模块的独立结果见[操作手册](RISK_CONTROL_MANUAL.md#scope) |
+| 综合仿真展示 | `desktop/risk_control/integrated_page.py` | `IntegratedPage.tsx` | `web_backend/services/integrated.py`、`/api/cstr/integrated/*` | `platform_core/risk_control/{integrated,integrated_session}.py` 与固定 SCSC 标定 |
 | SDG-HAZOP | `sdg_hazop.py` | `SdgPage` | `web_backend/services/sdg.py`；`/api/sdg/*` | SDG 示例/分析数据 |
 | 基于 GSPN-MC 模型的动态化 SIL 验证方法 | `sil_validation.py` | `SilPage` | `web_backend/services/sil.py`；`/api/sil/*` | GSPN-MC 仿真参数和结果 |
 

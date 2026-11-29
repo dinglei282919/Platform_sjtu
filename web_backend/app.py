@@ -233,7 +233,7 @@ def modules() -> list[dict[str, str]]:
         {"id": "sdg", "name": "SIS自主化检测 · SDG-HAZOP", "status": "available"},
         {"id": "sil", "name": "在线SIL验证", "status": "available"},
         {"id": "anomaly", "name": "异常行为检测", "status": "available"},
-        {"id": "risk-overview", "name": "综合仿真展示", "status": "placeholder"},
+        {"id": "risk-overview", "name": "综合仿真展示", "status": "available"},
         {"id": "dnn-mpc", "name": "深度神经网络优化控制", "status": "available"},
         {"id": "self-healing", "name": "多变量过程自愈控制", "status": "available"},
         {"id": "fdi", "name": FDI_TITLE, "status": "available"},
