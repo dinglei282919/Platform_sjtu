@@ -136,6 +136,7 @@ export function ReplayPage() {
           {frame.phase==='active'&&!frame.pending&&<button className="secondary" disabled={busy||!!position} onClick={()=>void command('finish')}>提前结束本段</button>}</div>
         <p className="cstr-data-help">{position?'正在查看历史 · 回到实时后可注入':frame.phase_label}</p>
         <FormNumber label="推进倍率" value={draft.speed} runningValue={frame.live_config.speed} min={1} max={1200} step={1}
+          hint={'可输入范围 1 至 1200 倍（整数），默认 30 倍。\n自动运行时，30 倍表示每 1 秒实际时间约推进 30 秒仿真时间。'}
           decimals={0} onChange={speed=>setDraft({...draft,speed})}/>
         <div className="actions"><button className="secondary" disabled={busy} onClick={()=>void command('reset')}>应用配置并复位</button></div>
         <p className="cstr-data-help">每轮先生成 0–4.9 min 的正常测温记录，3.0 min 起额外放热。复位会新开一轮。</p>

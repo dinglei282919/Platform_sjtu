@@ -41,14 +41,14 @@ PI_KP, PI_KI = 1., 5.
 # The bounds are the ones used by the platform's numeric editors.
 def _parameter(lo, hi, step, decimals, unit, help_text):
     return dict(min=lo, max=hi, step=step, decimals=decimals,
-                hint=f"可调范围 {lo:,} 至 {hi:,}{unit}。{help_text}")
+                hint=f"可调范围 {lo:,} 至 {hi:,}{unit}。\n{help_text}")
 
 
 COMPENSATION_PARAMETERS = {
     "interval": _parameter(SAMPLE_MIN, 10**12, .1, 1, " min", "逐采样事件触发使用，须为 0.1 min 的整数倍。"),
     "gain": _parameter(-10**9, 10**9, .0005, 8, "", "有符号的入口修正倍率。0 表示不修正入口，实际改变量受限幅约束。"),
     "seed": _parameter(0, 2**31-1, 1, 0, "（整数）", "相同种子可复现正常数据与拟合映射。"),
-    "speed": _parameter(1, 1200, 10, 1, "×", "每周期推进 0.1 仿真分钟。"),
+    "speed": _parameter(1, 1200, 10, 1, "×", "每周期推进 0.1 仿真分钟。自动运行时，倍率越高，两次采样之间的实际时间越短。"),
 }
 
 
@@ -92,8 +92,7 @@ class Config:
         for v in (cfg.scsc_interval, cfg.ccsc_interval):
             if not finite(v) or not SAMPLE_MIN <= v <= COMPENSATION_PARAMETERS["interval"]["max"]:
                 raise ValueError(COMPENSATION_PARAMETERS["interval"]["hint"])
-            fraction = v % 1.
-            if not math.isclose(fraction, round(fraction/SAMPLE_MIN)*SAMPLE_MIN, abs_tol=1e-10, rel_tol=0):
+            if v != round(v, COMPENSATION_PARAMETERS["interval"]["decimals"]):
                 raise ValueError("最小补偿间隔须为 0.1 min 的整数倍")
         gain = COMPENSATION_PARAMETERS["gain"]
         if not all(finite(v) and gain["min"] <= v <= gain["max"] for v in (cfg.scsc_gain, cfg.ccsc_gain)):

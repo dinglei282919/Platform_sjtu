@@ -41,6 +41,8 @@ class ReplayPage(StagePage):
         self.parameters.addWidget(self.phase_label)
         settings = FieldGrid(self.parameters)
         self.speed = field(settings, "推进倍率", 1, 1200, 30)
+        settings.add_hint(self.speed, f"可输入范围 {self.speed.minimum()} 至 {self.speed.maximum()} 倍（整数），默认 30 倍。\n"
+                          "自动运行时，30 倍表示每 1 秒实际时间约推进 30 秒仿真时间。")
         self.running_speed = RunningValue(settings, self.speed)
         self.reset = action_button("应用配置并复位", lambda: self.command("reset"))
         self.parameters.addLayout(FlowRow(self.reset))

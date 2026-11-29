@@ -59,6 +59,15 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(Config.parse(dict(scenario="htc", mode="batch")).ccsc_gain, -.3)
         self.assertEqual(Comparison(Config.parse({"ccsc_interval":1500.})).gaps[3], 15000)
 
+    def test_event_intervals_accept_only_tenths_through_the_full_range(self):
+        for key in ("scsc_interval", "ccsc_interval"):
+            for value in (0.1, 10_000_000.1, 999_999_999_999.9, 1_000_000_000_000):
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(getattr(Config.parse({key: value}), key), value)
+            for value in (0.15, 999_999_999_999.95):
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "0.1 min 的整数倍"):
+                    Config.parse({key: value})
+
     def test_channel_limits_match_the_accepted_endpoints(self):
         limits = options()["trigger_limits"]
         for field, kind, label in (("references", "reference", "参考点"), ("widths", "half_width", "半宽")):

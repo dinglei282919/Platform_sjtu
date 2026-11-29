@@ -199,10 +199,10 @@ function Trial({side, visible, options}:{side:Side; visible:boolean; options:Opt
       <h3>仿真参数</h3>
       <div className="form-grid">
         <FormNumber label="噪声与初态种子" min={0} max={2147483647} step={1} decimals={0}
-          hint="相同种子复用同一组初态和噪声。"
+          hint={'可输入范围 0 至 2147483647（整数）。\n相同种子复用同一组初态和噪声。'}
           value={draft.seed} runningValue={snap.config.seed} onChange={seed=>setDraft({...draft,seed})}/>
         <FormNumber label="推进倍率" min={1} max={1200} step="any" decimals={1}
-          hint="可输入范围 1 至 1200 倍。"
+          hint={'可输入范围 1 至 1200 倍，最多 1 位小数。\n设置目标推进速度。60 倍时，每秒现实时间对应 1 分钟仿真时间。'}
           value={draft.speed} runningValue={snap.config.speed} onChange={speed=>setDraft({...draft,speed})}/>
       </div>
       <button className="secondary" disabled={busy} onClick={()=>void command('reset')}>应用配置并复位</button>
