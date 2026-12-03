@@ -6,7 +6,7 @@ import time
 from uuid import uuid4
 
 from .comparison_service import ComparisonService, sample_bands
-from .journal import Journal, JournalReader
+from .journal import JournalReader
 from .run_audit import RunAudit
 from .session_lifecycle import lease_action
 from .replay import ARMS, CASES, DEMO_CASES, DT, END, FIXTURE, RECOVERY_STEPS, START, T_REF, Trial, scores
@@ -48,16 +48,13 @@ class ReplaySession:
 
     def _new(self, config, start):
         run, engine = uuid4().hex, Trial(config.scenario, manual=True)
-        log = Journal(self.root, run)
-        if hasattr(self, "log"):
-            self.log.close()
-            self.audit.archive(self.run, asdict(self.config), self.last_published, self.status, self.error or self.log.error or "")
+        status = "running" if start else "paused"
+        log = self.audit.open_journal(self, run, status)
         self.run, self.config, self.log, self.engine = run, config, log, engine
-        self.status = "running" if start else "paused"
+        self.status = status
         self.error, self.lease_paused, self.due = "", False, None
         self.recent = deque(maxlen=120)
         self.pending, self.next_scenario, self.pending_key = None, None, None
-        self._event("created", status=self.status)
 
     @property
     def completed_scores(self):

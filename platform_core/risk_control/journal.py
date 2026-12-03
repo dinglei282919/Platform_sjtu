@@ -109,7 +109,12 @@ class Journal(JournalReader):
         super().__init__(root, run)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.stream = self.path.open("x", encoding="utf-8")
-        self.index = self.index_path.open("xb")
+        try:
+            self.index = self.index_path.open("xb")
+        except OSError:
+            self.stream.close()
+            self.path.unlink()
+            raise
         self.queue = queue.Queue(2048)
         self.thread = Thread(target=self._write, daemon=True, name="cstr-journal")
         self.thread.start()
@@ -161,3 +166,9 @@ class Journal(JournalReader):
         if self.thread.is_alive():
             self.queue.put(("close", None))
             self.thread.join()
+
+    def discard(self):
+        """Remove an unused journal after its run could not be registered."""
+        self.close()
+        self.path.unlink()
+        self.index_path.unlink()

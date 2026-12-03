@@ -1,9 +1,12 @@
 """Persistent receipts and run metadata for the live comparison sessions."""
 from contextlib import closing
+from dataclasses import asdict
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
+
+from .journal import Journal
 
 
 def encode(value):
@@ -45,10 +48,37 @@ class RunAudit:
             rows = db.execute("SELECT id,body FROM events WHERE run=? ORDER BY id", (run,))
             return [dict(json.loads(body), event_id=index) for index, body in rows]
 
-    def archive(self, run, config, last, status, error, details=None):
-        with closing(self.connect()) as db:
+    def archive(self, run, config, last, status, error, details=None, *, next_run=None):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN")
             db.execute("INSERT INTO archives VALUES(?,?,?,?,?,?)",
                        (run, encode(config), last, status, error, encode(details)))
+            if next_run is not None:
+                identifier, next_status = next_run
+                created = self.event_body(-1, "created", status=next_status)
+                db.execute("INSERT INTO events(run,body) VALUES(?,?)", (identifier, encode(created)))
+
+    def open_journal(self, session, run, status):
+        """Keep the prior writer usable until its archive and the new creation event commit."""
+        previous = getattr(session, "log", None)
+        journal = Journal(session.root, run)
+        try:
+            if previous is None:
+                self.event(run, -1, "created", status=status)
+            else:
+                barrier = previous.barrier()
+                if not barrier.wait(10):
+                    raise OSError("保存上一轮实验记录超时")
+                self.archive(session.run, asdict(session.config), session.last_published, session.status,
+                             session.error or barrier.error or "", next_run=(run, status))
+        except Exception as exc:
+            journal.discard()
+            if isinstance(exc, sqlite3.Error):
+                raise OSError(f"保存运行记录失败：{exc}") from exc
+            raise
+        if previous is not None:
+            previous.close()
+        return journal
 
     def archived(self, run):
         with closing(self.connect()) as db:
@@ -100,7 +130,8 @@ class RunAudit:
             db.commit()
         self._pending_receipt = None
 
-    def apply_once(self, key, request, apply, *, reject=None, applied_event=None, allow_reset_lookup=False):
+    def apply_once(self, key, request, apply, *, reject=None, applied_event=None, allow_reset_lookup=False,
+                   retry_unapplied_reset=False):
         """Reserve before execution. A transient save failure retains one reply for the next retry."""
         self._flush_receipt()
         signature = encode(request)
@@ -113,10 +144,12 @@ class RunAudit:
                     if reject:
                         reject(reason)
                     raise ValueError(reason)
-                if row[1] is None:
+                if row[1] is not None:
+                    return json.loads(row[1])
+                if not retry_unapplied_reset:
                     raise ValueError("该操作已接收，结果尚未确认")
-                return json.loads(row[1])
-            db.execute("INSERT INTO commands(key,request) VALUES(?,?)", (key, signature))
+            else:
+                db.execute("INSERT INTO commands(key,request) VALUES(?,?)", (key, signature))
             try:
                 reply = apply()
             except (ValueError, TypeError, KeyError) as exc:
@@ -160,6 +193,9 @@ class RunAudit:
                                    **{k: v for k, v in reply.items() if k != "key"}, receipt=reply)
             return session.run, body
 
+        # A committed reset changes the run ID under this lock. If the target is still
+        # current, a reserved reset with the same signature can safely be attempted again.
         return self.apply_once(key, [kind, run, settings],
                                lambda: session._apply_command(kind, key, run, settings),
-                               reject=reject, applied_event=applied)
+                               reject=reject, applied_event=applied,
+                               retry_unapplied_reset=(kind == "reset" and run == session.run))

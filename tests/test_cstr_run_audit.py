@@ -22,6 +22,46 @@ def wait_for(test):
 
 
 class RunAuditTests(unittest.TestCase):
+    def test_failed_reset_keeps_recording_and_same_key_can_retry(self):
+        for module, session_type, ready_seq in (
+            (integrated, integrated.IntegratedSession, 0),
+            (replay, replay.ReplaySession, replay.START - 1),
+        ):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as root:
+                session = session_type(root, module.Config(), auto_start=False)
+                try:
+                    wait_for(lambda: session.last_published == ready_seq)
+                    old, log = session.run, session.log
+                    files = set(log.path.parent.iterdir())
+                    # Fail both before the archive insert and after it, on the creation event.
+                    for table in ("archives", "events"):
+                        with closing(session.audit.connect()) as db:
+                            db.execute(f"""CREATE TRIGGER fail_reset BEFORE INSERT ON {table}
+                                           BEGIN SELECT RAISE(ABORT,'archive unavailable'); END""")
+                        with self.assertRaisesRegex(OSError, "archive unavailable"):
+                            session.command("reset", "retry-reset", old)
+                        with closing(session.audit.connect()) as db:
+                            db.execute("DROP TRIGGER fail_reset")
+                        self.assertEqual(session.run, old)
+                        self.assertTrue(log.thread.is_alive())
+                        self.assertEqual(set(log.path.parent.iterdir()), files)
+                        self.assertEqual(session.audit.archive_list(), [])
+
+                    session.command("resume", "continue", old)
+                    wait_for(lambda: session.last_published > ready_seq)
+                    session.command("pause", "pause", old)
+                    report = session.export(old)
+                    self.assertEqual(report["records"][-1]["seq"], session.last_published)
+                    self.assertEqual(report["seq"], session.last_published)
+                    receipt = session.command("reset", "retry-reset", old)
+                    self.assertNotEqual(receipt["run"], old)
+                    self.assertFalse(log.thread.is_alive())
+                    self.assertEqual(session.command("reset", "retry-reset", old), receipt)
+                    self.assertEqual([a["run"] for a in session.audit.archive_list()], [old])
+                    self.assertEqual(session.export(old), report)
+                finally:
+                    session.close()
+
     def test_transient_receipt_write_does_not_repeat_a_reset(self):
         from platform_core.risk_control.dnn_mpc import model
         from platform_core.risk_control.dnn_mpc.mpc import Settings

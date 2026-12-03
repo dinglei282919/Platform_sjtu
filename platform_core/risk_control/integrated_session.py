@@ -9,7 +9,7 @@ from uuid import uuid4
 from .comparison_service import ComparisonService
 from .cstr import SAMPLE_MIN
 from .integrated import IntegratedDisplayLoop
-from .journal import Journal, JournalReader
+from .journal import JournalReader
 from .run_audit import RunAudit
 from .presentation import tokens
 from .session_lifecycle import lease_action
@@ -98,18 +98,15 @@ class IntegratedSession:
 
     def _new(self, config, start):
         run = uuid4().hex
-        journal = Journal(self.root, run)
-        if hasattr(self, "log"):
-            self.log.close()
-            self.audit.archive(self.run, asdict(self.config), self.last, self.status, self.error or self.log.error or "")
+        status = "running" if start else "paused"
+        journal = self.audit.open_journal(self, run, status)
         self.config, self.log, self.run = config, journal, run
         self.plan_start, self.plan_offset = 0, 0
         self.engine, self.manual_events, self.error = None, None, ""
         self.recent, self.last, self.due = deque(maxlen=HISTORY), -1, 0.
         self.one_step, self.busy, self.lease_paused = False, False, False
-        self.status = "running" if start else "paused"
+        self.status = status
         self.plan_key = None
-        self._event("created", status=self.status)
 
     @property
     def last_published(self):
