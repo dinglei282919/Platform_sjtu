@@ -48,33 +48,36 @@
  </g>
  <g fill="#923c21" stroke="#b54f2d" stroke-width="@@SIGNALWIDTH@@" stroke-dasharray="@@SIGNALDASH@@">
   <g id="measurement-marker" opacity="@@MEASUREMARK@@">
-   <use xlink:href="#temperature-feedback"/><text x="215" y="96" stroke="none" font-size="12">@@SIGNALLABEL@@</text>
+   <use xlink:href="#temperature-feedback"/><text x="215" y="96" stroke="none" font-size="12">@@MEASURELABEL@@</text>
   </g>
   <g id="execution-marker" opacity="@@EXECMARK@@">
-   <use xlink:href="#valve-command"/><text x="198" y="133" text-anchor="end" stroke="none" font-size="12">@@SIGNALLABEL@@</text>
+   <use xlink:href="#valve-command"/><text x="198" y="133" text-anchor="end" stroke="none" font-size="12">@@EXECLABEL@@</text>
   </g>
  </g>
  <circle cx="318" cy="115" r="3" fill="#78658c"/>
  <g opacity="@@FDISENSORS@@" font-size="11" fill="#42596c">
-  <text x="317" y="83">釜温测点</text>
+  <g transform="translate(365 85)"><text text-anchor="end" font-size="10">釜温测点 T</text><text y="2.5" font-size="8">m</text></g>
   <circle cx="487" cy="106" r="4" fill="#fbfdfe" stroke="#247f91" stroke-width="2"/>
-  <text x="498" y="126">夹套出口测温</text>
+  <g transform="translate(578 126)"><text text-anchor="end">夹套出口测温 T</text><text y="3" font-size="9">c,m</text></g>
  </g>
  <g id="downstream-flowmeter" opacity="@@METERFLAG@@" fill="#247f91">
   <path d="M253 175V161" stroke="#247f91" stroke-width="1.8"/>
   <circle cx="253" cy="151" r="10" fill="#fbfdfe" stroke="#247f91" stroke-width="1.8"/>
   <text x="253" y="155" text-anchor="middle" font-size="10">FT</text>
-  <text x="205" y="210" font-size="11">独立流量计（上一拍）</text>
-  <text x="205" y="226" font-size="11">@@METERREAD@@ L/min</text>
+  <g transform="translate(254 215)"><text text-anchor="end" font-size="11">阀后流量回读 Q</text><text y="3" font-size="8">c</text><text y="-5" font-size="8">read</text></g>
+  <text x="174" y="231" font-size="11">上拍 @@METERREAD@@ L/min</text>
  </g>
  <text x="207" y="120" text-anchor="middle" fill="#665078">TC</text>
- <text x="32" y="32">进料 · @@CI@@ mol/L · @@TI@@ K</text>
- <text x="32" y="151" fill="#247f91">冷却液入口 · @@TCI@@ K</text>
- <text x="32" y="198" fill="#247f91">实际流量 @@FLOW@@ L/min</text>
- <text x="504" y="93" fill="#247f91">夹套出口 · @@JACKET@@ K</text>
- <text x="504" y="162">物料出口 · @@C@@ mol/L</text>
- <text x="504" y="199">釜温设定 · @@REF@@ K</text>
- <text x="378" y="144" text-anchor="middle" font-size="12">釜内温度</text>
+ <!-- Separate text baselines also work in QtSvg, which ignores baseline-shift on tspans. -->
+ <g transform="translate(260 134)" font-size="11" fill="#665078"><text text-anchor="end">阀指令 Q</text><text y="3" font-size="8">c,cmd</text></g>
+ <g transform="translate(96 17)"><text text-anchor="end">进料浓度 C</text><text y="3" font-size="9">i</text><text x="8">· @@CI@@ mol/L</text></g>
+ <g transform="translate(96 34)"><text text-anchor="end">进料温度 T</text><text y="3" font-size="9">i</text><text x="8">· @@TI@@ K</text></g>
+ <g transform="translate(123 151)" fill="#247f91"><text text-anchor="end">冷却液入口温度 T</text><text y="3" font-size="9">ci</text><text x="12">· @@TCI@@ K</text></g>
+ <g transform="translate(122 198)" fill="#247f91"><text text-anchor="end">实际冷却流量 Q</text><text y="3" font-size="9">c</text><text x="10">· @@FLOW@@ L/min</text></g>
+ <g transform="translate(594 93)" fill="#247f91"><text text-anchor="end">夹套出口温度 T</text><text y="3" font-size="9">c</text><text x="10">· @@JACKET@@ K</text></g>
+ <text x="504" y="162">物料出口浓度 C · @@C@@ mol/L</text>
+ <g transform="translate(568 199)"><text text-anchor="end">釜温设定 T</text><text y="3" font-size="9">ref</text><text x="17">· @@REF@@ K</text></g>
+ <text x="378" y="144" text-anchor="middle" font-size="12">釜内温度 T</text>
  <text x="378" y="167" text-anchor="middle" font-weight="bold" font-size="18">@@TEMP@@ K</text>
  <g id="replay-observer-branch" opacity="@@OBSBRANCH@@" font-size="12">
   <rect x="461" y="21" width="94" height="26" rx="5" fill="#eef4f7" stroke="#698190"/>
@@ -92,7 +95,7 @@
   </g>
   <rect x="647" y="21" width="96" height="26" rx="5" fill="#eef4f7" stroke="#698190"/>
   <text x="695" y="38" text-anchor="middle">热负荷观测器</text>
-  <text x="601" y="62" text-anchor="middle" fill="#486171">@@SIGNALLABEL@@</text>
+  <text x="601" y="62" text-anchor="middle" fill="#486171">@@OBSLABEL@@</text>
  </g>
  <rect x="320" y="220" width="102" height="6" rx="3" fill="url(#temp)"/>
  <text x="306" y="228" text-anchor="end" font-size="11">424 K</text><text x="432" y="228" font-size="11">438 K</text>

@@ -11,12 +11,36 @@ function load(file, imports) {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
   })
   const result = {}
-  vm.runInNewContext(source.outputText, { exports: result, require: name => imports[name] })
+  vm.runInNewContext(source.outputText, { exports: result, URLSearchParams, require: name => imports[name] })
   return result
 }
 const sampleChart = Symbol('SampleChart')
 const component = load('ComparisonTrend.tsx', { 'react/jsx-runtime': jsx, './SampleChart': { SampleChart: sampleChart },
   './trendGestures':load('trendGestures.ts', {}) })
+
+test('empty archives are selectable without requesting a nonexistent sample', () => {
+  const {RunHistory, historyQuery, matchesHistory} = load('RunHistory.tsx', {'react/jsx-runtime': jsx})
+  const archives = [{run: 'empty', last: -1}, {run: 'sampled', last: 0}]
+  let selected
+  const label = RunHistory({run: 'live', liveRun: 'live', archives, label: entry => entry.run,
+    select: position => {selected = position}})
+  const picker = label.props.children[1]
+  const options = picker.props.children[1]
+  const empty = options.find(item => item.props.value === 'empty')
+  assert.ok(empty && !empty.props.disabled)
+  picker.props.onChange({target: {value: empty.props.value}})
+  assert.equal(historyQuery(selected.run, selected.at).toString(), 'run=empty')
+  assert.ok(matchesHistory({run: 'empty', last: -1, point: null}, selected.run, selected.at))
+  assert.equal(matchesHistory({run: 'live', last: -1, point: null}, selected.run, selected.at), false)
+  assert.equal(matchesHistory({run: 'empty', last: 0, point: null}, selected.run, selected.at), false)
+
+  picker.props.onChange({target: {value: 'sampled'}})
+  assert.equal(historyQuery(selected.run, selected.at).toString(), 'run=sampled&at=0')
+  assert.ok(matchesHistory({run: 'sampled', last: 0, point: {seq: 0}}, selected.run, selected.at))
+  picker.props.onChange({target: {value: 'live'}})
+  assert.equal(selected, null)
+  assert.equal(historyQuery().toString(), '')
+})
 
 function chart(rows, intervals = [], navigation = {}) {
   const props = {
@@ -90,4 +114,15 @@ test('pan keeps the cursor on a recorded sample and leaves uncomputed time blank
   assert.equal(frame.option.yAxis.max,4)
   assert.deepEqual(Array.from(frame.option.series[0].markArea.data[0], p=>p.xAxis),[.4,.5])
   assert.ok(chart([], [], {domain:[0,12]}))
+})
+
+test('preview holds at the loaded history boundaries until the requested frame arrives', () => {
+  const {bufferedPanDomain} = component
+  const domain = (first, from, to, end) => Array.from(
+    bufferedPanDomain([120,240],first,1,from,to,end))
+  assert.deepEqual(domain(100,80,239,300),[100,220])
+  assert.deepEqual(domain(10,80,239,300),[80,200])
+  assert.deepEqual(domain(150,80,239,300),[120,240])
+  assert.deepEqual(domain(239,80,239,239),[239,359])
+  assert.deepEqual(domain(-119,0,239,239),[-119,1])
 })

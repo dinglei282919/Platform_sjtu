@@ -13,6 +13,7 @@ from platform_core.risk_control.cstr import NOMINAL
 from platform_core.risk_control.healing import Comparison, Config, GROUPS, TOLERANCE, fit_maps, options
 from platform_core.risk_control.healing_display import effect_view
 from platform_core.risk_control.healing_session import HealingService, Metrics
+from platform_core.risk_control.offline_record import OfflineRecord
 from web_backend.app import app, cstr_service
 
 
@@ -58,6 +59,15 @@ class ComparisonTests(unittest.TestCase):
             Config.parse(dict(scenario="htc", mode="batch_retuned"))
         self.assertEqual(Config.parse(dict(scenario="htc", mode="batch")).ccsc_gain, -.3)
         self.assertEqual(Comparison(Config.parse({"ccsc_interval":1500.})).gaps[3], 15000)
+
+    def test_event_intervals_accept_only_tenths_through_the_full_range(self):
+        for key in ("scsc_interval", "ccsc_interval"):
+            for value in (0.1, 10_000_000.1, 999_999_999_999.9, 1_000_000_000_000):
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(getattr(Config.parse({key: value}), key), value)
+            for value in (0.15, 999_999_999_999.95):
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "0.1 min 的整数倍"):
+                    Config.parse({key: value})
 
     def test_channel_limits_match_the_accepted_endpoints(self):
         limits = options()["trigger_limits"]
@@ -233,6 +243,45 @@ class HealingSessionTests(unittest.TestCase):
         s.command("reset", "restart", s.run, {"speed": 1.})
         self.assertIsNone(s.snapshot()["fault_min"])
         self.assertIsNone(s.snapshot()["effect"]["first"]["scsc"])
+
+    def test_offline_healing_overview_matches_live_at_each_recorded_boundary(self):
+        for scenario in ("catalyst", "htc"):
+            with self.subTest(scenario=scenario):
+                session = self.service.create({"scenario": scenario, "ccsc_gain": 0.}, auto_start=False)
+                checkpoints = [session.snapshot()]
+                with session.lock:
+                    for _ in range(137):
+                        session._advance(wall_ms=10.)
+                session.command("degrade", "begin", session.run)
+                checkpoints.append(session.snapshot())
+                with session.lock:
+                    for i in range(1550):
+                        session._advance(wall_ms=10.)
+                        if i in (0, 100, 1200, 1549):
+                            checkpoints.append(session.snapshot())
+                report = session.export()
+                # The original export has no separately persisted overview or line series.
+                record = OfflineRecord.load(report, expected_module="healing")
+                self.assertIsNotNone(checkpoints[-1]["effect"]["first"]["scsc"])
+                for snap in checkpoints:
+                    live = effect_view(snap)
+                    for column, method in enumerate(("scsc", "ccsc"), start=2):
+                        frame = record.frame(snap["seq"], method, span=3)
+                        chart, *details = frame["charts"]
+                        self.assertEqual((chart["id"], chart["unit"]), ("effect", live["unit"]))
+                        self.assertEqual([line["key"] for line in chart["lines"]], ["reference", "fault", method])
+                        self.assertEqual(chart["rows"], [[p[0], 0., p[1], p[column]] for p in snap["effect"]["points"]])
+                        self.assertEqual(chart["domain"], live["domain"])
+                        self.assertEqual(chart["limits"], live["methods"][method]["limits"])
+                        self.assertIn(live["methods"][method]["readout"], chart["note"])
+                        expected_times = [t for t in (snap["fault_min"], live["methods"][method]["first_min"]) if t is not None]
+                        self.assertEqual([m["at"] for m in chart["markers"]], expected_times)
+                        self.assertEqual(len(details), 7)
+                        self.assertLessEqual(len(details[0]["rows"]), 3)
+                for branch in ("normal", "fault"):
+                    overview = record.frame(branch=branch)["charts"][0]
+                    self.assertEqual([line["key"] for line in overview["lines"]], ["reference", "fault", "scsc", "ccsc"])
+                    self.assertEqual(overview["rows"][-1][2:], checkpoints[-1]["effect"]["points"][-1][1:])
 
     def test_http_owner_and_shared_signals(self):
         fit_maps(42)

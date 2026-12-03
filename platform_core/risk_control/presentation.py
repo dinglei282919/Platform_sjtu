@@ -11,13 +11,19 @@ def template():
 
 def marker_tokens(marker):
     active = marker.get("active", False)
-    return {"MEASUREMARK": "1" if marker.get("link") == "measurement" else "0",
-            "EXECMARK": "1" if marker.get("link") == "execution" else "0",
-            "OBSBRANCH": "1" if marker.get("link") == "observer" else "0",
-            "OBSPREVIEW": "1" if marker.get("link") == "observer" and marker.get("preview") else "0",
-            "OBSACTIVE": "1" if marker.get("link") == "observer" and active else "0",
+    label = marker.get("label", "")
+    links = marker.get("labels")
+    if links is None:
+        links = {marker["link"]: label} if marker.get("link") else {}
+    return {"MEASUREMARK": "1" if "measurement" in links else "0",
+            "EXECMARK": "1" if "execution" in links else "0",
+            "OBSBRANCH": "1" if "observer" in links else "0",
+            "OBSPREVIEW": "1" if "observer" in links and marker.get("preview") else "0",
+            "OBSACTIVE": "1" if "observer" in links and active else "0",
+            "MEASURELABEL": links.get("measurement", ""), "EXECLABEL": links.get("execution", ""),
+            "OBSLABEL": links.get("observer", ""),
             "SIGNALWIDTH": "5" if active else "3", "SIGNALDASH": "none" if active else "3 3",
-            "SIGNALLABEL": marker.get("label", "")}
+            "SIGNALLABEL": label}
 
 
 def tokens(sample):
@@ -36,11 +42,19 @@ def tokens(sample):
             "TI": f"{sample['Ti']:.1f}", "TCI": f"{sample['Tci']:.1f}"}
 
 
-def render(sample):
+def render_tokens(values):
     svg = template()
-    for key, value in tokens(sample).items():
+    # Older frame producers supply a single label for every highlighted link.
+    fallback = values.get("SIGNALLABEL", "")
+    labels = dict.fromkeys(("MEASURELABEL", "EXECLABEL", "OBSLABEL"), fallback)
+    labels.update(values)
+    for key, value in labels.items():
         svg = svg.replace("@@"+key+"@@", value)
     return svg
+
+
+def render(sample):
+    return render_tokens(tokens(sample))
 
 
 def trial_status(trial):

@@ -10,6 +10,7 @@ from platform_core.risk_control.replay import ARMS, DEMO_CASES, DT
 from platform_core.risk_control.replay_display import (
     CASE_GUIDES, CHARTS, GUIDE, HEAT_CHART, OBSERVATIONS, QUANTITIES, SENSORS, diagram_sample, number)
 from .controls import ControlComboBox
+from .run_export import add_record_actions, save_selected_run
 from .comparison_trends import ComparisonTrendWindow
 from .layout import FieldGrid, FlowRow, RunningValue, StagePage, action_button, choice, field, label
 from .process_diagram import ProcessDiagram
@@ -41,12 +42,13 @@ class ReplayPage(StagePage):
         self.parameters.addWidget(self.phase_label)
         settings = FieldGrid(self.parameters)
         self.speed = field(settings, "推进倍率", 1, 1200, 30)
+        settings.add_hint(self.speed, f"可输入范围 {self.speed.minimum()} 至 {self.speed.maximum()} 倍（整数），默认 30 倍。\n"
+                          "自动运行时，30 倍表示每 1 秒实际时间约推进 30 秒仿真时间。")
         self.running_speed = RunningValue(settings, self.speed)
-        self.reset = action_button("应用配置并复位", lambda: self.command("reset"))
-        self.parameters.addLayout(FlowRow(self.reset))
-        self.parameters.addWidget(label("每轮先生成 0–4.9 min 的正常测温记录，3.0 min 起额外放热。复位会新开一轮。", "guide"))
+        self.parameters.addWidget(label("每轮先生成 0–4.9 min 的正常测温记录，3.0 min 起额外放热。复位会应用所选工况与倍率并新开一轮。", "guide"))
         self.message = label("", "guide")
         self.parameters.addWidget(self.message)
+        self.end, self.reset, self.save = add_record_actions(self, "replay", self.command, self.export)
 
         self.display.addWidget(label("反应釜工艺与测温支路", "heading"))
         inspect = FieldGrid(self.display)
@@ -77,7 +79,7 @@ class ReplayPage(StagePage):
         self.cursor_label = label("", "guide")
         self.follow = action_button("回到实时", self.live)
         self.locate = action_button("定位本段首拍", self.locate_start)
-        self.display.addLayout(FlowRow(self.cursor_label,self.locate,self.follow))
+        self.display.addLayout(FlowRow(self.cursor_label, self.locate, self.follow))
         self.display.addWidget(self.position)
         self.references = QCheckBox("展开参照组")
         self.display.addWidget(self.references)
@@ -114,6 +116,12 @@ class ReplayPage(StagePage):
         self.timer.setInterval(350)
         self.timer.timeout.connect(self.refresh)
 
+    def export(self):
+        data = self.snap
+        if self.session and data:
+            run = self.records.currentData() or data["live_run"]
+            save_selected_run(self, self.session, run, "replay")
+
     def showEvent(self, event):
         super().showEvent(event)
         self.timer.start()
@@ -147,6 +155,8 @@ class ReplayPage(StagePage):
         self._show_sample(seq)
 
     def _show_sample(self, seq):
+        if self.snap and self.snap["last"] < 0:
+            return
         self.at = seq
         self.refresh()
 
@@ -194,7 +204,8 @@ class ReplayPage(StagePage):
                     self.records.clear()
                     self.records.addItem("本轮","")
                     for entry in reversed(frame["archives"]):
-                        self.records.addItem(DEMO_CASES[entry["scenario"]]+" · "+entry["run"][:8],entry["run"])
+                        text = DEMO_CASES[entry["scenario"]] + " · " + entry["run"][:8]
+                        self.records.addItem(text + (" · 首个样本前" if entry["last"] < 0 else ""), entry["run"])
             self.snap = frame
             self.message.setText(frame["error"])
             self.draw(frame)
@@ -204,13 +215,16 @@ class ReplayPage(StagePage):
     def draw(self, data):
         self.show_simulation_state(data["status"],max(0,data["live_seq"])*DT)
         pinned = self.at is not None or bool(self.records.currentData())
+        ended = data["status"] == "ended"
+        self.end.setEnabled(not pinned and not ended)
         self.follow.setEnabled(pinned)
         self.begin.setText("再次注入测温重放" if data["segment"] else "注入测温重放")
-        self.begin.setEnabled(not pinned and not data["pending"] and not data["error"])
-        self.cancel.setVisible(data["pending"] == "begin" and not pinned)
-        self.finish.setVisible(data["phase"] == "active" and not data["pending"] and not pinned)
+        self.begin.setEnabled(not pinned and not ended and not data["pending"] and not data["error"])
+        self.cancel.setVisible(not pinned and not ended and data["pending"] == "begin")
+        self.finish.setVisible(not pinned and not ended and data["phase"] == "active" and not data["pending"])
         self.phase_label.setText("正在查看历史 · 回到实时后可注入" if pinned else data["phase_label"])
         point = data["point"]
+        self.position.setEnabled(point is not None and data["last"] > 0)
         domain = self.trend_window.update(data["run"], point["seq"] if point else -1, data["last"], not pinned)
         self.locate.setEnabled(bool(point and point["start_seq"] is not None))
         arm = data["arm"]
@@ -225,16 +239,17 @@ class ReplayPage(StagePage):
             self.diagram.load(QByteArray(view["svg"].encode("utf-8")))
             self.diagram.renderer().setAspectRatioMode(Qt.KeepAspectRatio)
             signals = (f"{view['link']}　接收 {view['received']}　样本源 {view['source']}　{view['action']}\n"
-                       f"釜温 · 本拍 {view['local']} / 观测器 {view['observed']}　"
-                       f"夹套出口 · 本拍 {view['jacket']} / 观测器 {view['jacket_observed']}")
+                       f"釜温 · 本拍 T_m(k) {view['local']} / 观测器 T_m(j) {view['observed']}\n"
+                       f"夹套出口温度 · 本拍 T_c,m(k) {view['jacket']} / 观测器 T_c,m(j) {view['jacket_observed']}")
             if arm in ("candidate", "continuous"):
                 signals += f"\n本地重估 · {view['local_mode']}"
                 if view['local_prediction'] != "—":
-                    signals += f"　釜温预测 {view['local_prediction']}　实测减预测 {view['local_residual']}"
+                    signals += f"　预测釜温 T_pred {view['local_prediction']}　实测减预测 T_m − T_pred {view['local_residual']}"
                     if arm == "candidate":
                         signals += f"　同向越限 {view['local_streak']}"
             self.signals.setText(signals)
-            self.flow.setText(f"补偿前（PI） {view['base']}　附加 {view['comp']}　补偿后（下发） {view['final']}")
+            self.flow.setText(f"补偿前基础流量 u_PI {view['base']}　附加流量 Δu {view['comp']}　"
+                              f"补偿后下发指令 Q_c,cmd {view['final']}")
             self.cursor_label.setText(("历史" if pinned else "实时")+f" · #{point['seq']} · {point['t']:.1f} min　"
                                       +data["phase_label"]+"　"+DEMO_CASES[data["scenario"]])
             with QSignalBlocker(self.position):
@@ -247,7 +262,9 @@ class ReplayPage(StagePage):
                                      "　".join(f"{label_} {number(metrics.get(k))}" for k,label_ in QUANTITIES.items()))
         else:
             self.diagram.load(QByteArray(b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'))
-            self.signals.setText("正在准备首个采样点")
+            self.signals.setText("历史 · 首个样本前" if pinned else "正在准备首个采样点")
+            with QSignalBlocker(self.position):
+                self.position.setRange(0, 0)
             for widget in (self.flow,self.cursor_label,self.metric_text):
                 widget.clear()
         observation = OBSERVATIONS[self.sensor.currentData()]
@@ -255,6 +272,8 @@ class ReplayPage(StagePage):
         if observation_title != self.charts[0].title:
             self.charts[0].title = observation_title
             self.charts[0].setAccessibleName(observation_title)
+            for series, signal in zip(self.charts[0].lines, observation["lines"]):
+                series.setName(signal["name"])
             self.charts[0].reset_y_scale()
         samples = [r for r in data["samples"] if r["t"] >= domain[0]-1e-9]
         for chart,spec in zip([*self.charts, self.heat_chart], [observation, *CHARTS[1:], HEAT_CHART]):

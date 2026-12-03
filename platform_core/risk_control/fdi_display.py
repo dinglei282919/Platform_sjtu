@@ -9,22 +9,22 @@ from .presentation import tokens
 
 
 CHARTS = {
-    "measurement": {"主测温、独立估计与 PI 反馈 (K)": {"Tm": "主釜温测量", "witness": "夹套估计", "feedback": "PI 采用值"}},
-    "execution": {"夹套测量与预测 (K)": {"Tcm": "夹套测量", "prior_dnn_Tc": "上一拍对本拍的预测",
-                                         "target_Tc": "下一拍夹套目标"}},
+    "measurement": {"釜温 T 的测量、估计与反馈 (K)": {"Tm": "主釜温测量 T_m", "witness": "夹套校正估计 T̂^(c)", "feedback": "PI 采用值 T_fb"}},
+    "execution": {"夹套出口温度 T_c 的测量与预测 (K)": {"Tcm": "夹套测量 T_c,m", "prior_dnn_Tc": "上一拍对本拍的预测 T̄_c",
+                                                       "target_Tc": "下一拍夹套目标 T_c,r"}},
 }
-FLOW_CHART = {"Qc_cmd": "本地指令", "Qc": "实际流量 · 仿真评测"}
+FLOW_CHART = {"Qc_cmd": "本地指令 Q_c,cmd", "Qc": "实际流量 Q_c · 仿真评测"}
 READINGS = {
-    "T_ref": "釜温设定 (K)",
-    "Tm": "釜温测量 (K)", "Tcm": "夹套测量 (K)", "witness": "夹套独立估计 (K)",
-    "feedback": "有效反馈 (K)", "weight": "主测温权重", "residual": "一致性残差 (K)",
-    "flow_read_previous": "上一拍流量计回读 (L/min)", "C_hat": "浓度估计 (mol/L)",
-    "load_estimate": "釜侧热负荷估计 (K/min)", "load_used": "已采用釜侧估计 (K/min)",
-    "prior_dnn_Tc": "本拍名义夹套预测 (K)", "jacket_innovation": "本拍夹套残差 (K)",
-    "target_Tc": "下一拍夹套目标 (K)", "dnn_Tc": "下一拍名义夹套预测 (K)",
-    "slope": "局部流量斜率 (K/(L/min))", "rbf": "RBF 估计 (K)", "robust": "有界鲁棒项 (K)",
-    "inner_delta_q": "已采用夹套侧流量修正 (L/min)", "Qc_cmd": "最终本地指令 (L/min)",
-    "T": "真实釜温 · 仿真评测 (K)", "Qc": "实际流量 · 仿真评测 (L/min)",
+    "T_ref": "釜温设定 T_ref (K)",
+    "Tm": "釜温测量 T_m (K)", "Tcm": "夹套测量 T_c,m (K)", "witness": "夹套校正的釜温估计 T̂^(c) (K)",
+    "feedback": "有效反馈 T_fb (K)", "weight": "主测温权重", "residual": "一致性残差 (K)",
+    "flow_read_previous": "上一拍流量计回读 Q_c^read (L/min)", "C_hat": "浓度估计 Ĉ (mol/L)",
+    "load_estimate": "釜侧热负荷估计 ŵ_T (K/min)", "load_used": "已采用釜侧估计 (K/min)",
+    "prior_dnn_Tc": "本拍名义夹套预测 T̄_c (K)", "jacket_innovation": "本拍夹套残差 (K)",
+    "target_Tc": "下一拍夹套目标 T_c,r (K)", "dnn_Tc": "下一拍名义夹套预测 T̄_c (K)",
+    "slope": "局部流量斜率 G_k (K/(L/min))", "rbf": "RBF 估计 (K)", "robust": "有界鲁棒项 (K)",
+    "inner_delta_q": "已采用夹套侧流量修正 (L/min)", "Qc_cmd": "最终本地指令 Q_c,cmd (L/min)",
+    "T": "真实釜温 T · 仿真评测 (K)", "Qc": "实际流量 Q_c · 仿真评测 (L/min)",
 }
 METRICS = {"event_intervals": "有效样本段区间数", "recovery_intervals": "有效恢复区间数",
            "iae_event": "样本段 IAE (K·min)", "iae_recovery": "恢复段 IAE (K·min)", "iae": "两段合计 IAE (K·min)",

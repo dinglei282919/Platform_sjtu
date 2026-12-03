@@ -56,17 +56,20 @@ class ProcessDiagram(QWidget):
     def heightForWidth(self, width):
         return min(285, round(width * self._size.height() / self._size.width()))
 
-    def set_sample(self, sample, run, running):
+    def set_sample(self, sample, run, running, *, labels=None):
         if self._timer.isActive():
             self._tick()
-        key = (run, sample["seq"], sample.get("signal_marker"))
+        key = (run, sample["seq"], sample.get("signal_marker"), labels)
         if self._sample_key != key:
             if self._sample_key is None or self._sample_key[0] != run:
                 self._phase = dict(material=0., coolant=0.)
-            self._renderer.load(QByteArray(presentation.render(sample).encode("utf-8")))
-            marker = (sample.get("signal_marker") or {}).get("label", "")
-            self.setAccessibleDescription((f"釜内温度 {sample['T']:.2f} K，夹套出口温度 {sample['Tc']:.2f} K，"
-                                           f"实际冷却液流量 {sample['Qc']:.2f} L/min　{marker}").rstrip())
+            readings = labels if labels is not None else presentation.tokens(sample)
+            svg = presentation.render_tokens(readings)
+            captions = (readings.get(key) for key in ("MEASURELABEL", "EXECLABEL", "OBSLABEL"))
+            marker = "、".join(filter(None, captions)) or readings["SIGNALLABEL"]
+            self._renderer.load(QByteArray(svg.encode("utf-8")))
+            self.setAccessibleDescription((f"釜内温度 T {sample['T']:.2f} K，夹套出口温度 T_c {sample['Tc']:.2f} K，"
+                                           f"实际冷却液流量 Q_c {sample['Qc']:.2f} L/min　{marker}").rstrip())
             self._sample_key = key
         self._coolant_rate = max(0., sample["Qc"])/self._reference_flow
         self.set_running(running)

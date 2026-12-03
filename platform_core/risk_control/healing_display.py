@@ -18,13 +18,33 @@ def fmt(value, digits=2):
     return "—" if value is None else f"{value:.{digits}f}"
 
 
+def effect_scale(signal, low, high):
+    margin = max((high-low)*.1, .00005 if signal == "C" else .01)
+    rough_step = (high-low+2*margin)/6
+    magnitude = 10**math.floor(math.log10(rough_step))
+    tick = next(x*magnitude for x in (1, 2, 5, 10) if x*magnitude >= rough_step)
+    return [math.floor((low-margin)/tick)*tick, math.ceil((high+margin)/tick)*tick], tick
+
+
+def effect_readout(signal, method, baseline, corrected):
+    digits = 6 if signal == "C" else 4
+    unit = SIGNALS[signal][1]
+    difference = round(abs(baseline) - abs(corrected), digits)
+    if difference:
+        direction = "减小" if difference > 0 else "增大"
+        comparison = f"自愈组的绝对偏差{direction} {abs(difference):.{digits}f} {unit}"
+    else:
+        comparison = "两组绝对偏差在当前显示精度下相同"
+    return f"仅 PI　{baseline:+.{digits}f} {unit}　·　PI + {method.upper()}　{corrected:+.{digits}f} {unit}　·　{comparison}"
+
+
 def effect_view(snapshot):
     trace, onset = snapshot["effect"], snapshot["fault_min"]
     signal, points = trace["signal"], trace["points"]
     name, unit = SIGNALS[signal]
     scenario = snapshot["config"]["scenario"]
     factor = FAULT_PROFILE[scenario][0]
-    factor_name = "催化活性" if factor == "a" else "换热能力"
+    factor_name = "催化活性 a" if factor == "a" else "换热能力 b"
     remaining = snapshot["latest"]["groups"]["fault"][factor]
     if onset is None:
         phase = "本轮未施加退化。" if snapshot["status"] == "ended" else "健康基线 · 等待手动施加退化。"
@@ -36,7 +56,6 @@ def effect_view(snapshot):
         phase = f"退化开始于 {onset:.1f} min　{factor_name}为健康工况的 {remaining:.2%}。"
     if onset is not None:
         instruction = f"本轮已施加{SCENARIOS[scenario]}。复位后可再次施加。"
-    digits = 6 if signal == "C" else 4
     now = points[-1]
     methods = {}
     for column, method in enumerate(METHODS, 2):
@@ -50,23 +69,12 @@ def effect_view(snapshot):
             step = f"{method.upper()} 已触发，实际入口尚未改变。"
         else:
             step = f"{method.upper()} 在退化后尚未触发入口补偿。"
-        difference = round(abs(now[1]) - abs(now[column]), digits)
-        if difference:
-            direction = "减小" if difference > 0 else "增大"
-            comparison = f"自愈组的绝对偏差{direction} {abs(difference):.{digits}f} {unit}"
-        else:
-            comparison = "两组绝对偏差在当前显示精度下相同"
         values = [0., *(p[i] for p in points for i in (1, column))]
-        low, high = min(values), max(values)
-        margin = max((high-low)*.1, .00005 if signal == "C" else .01)
-        rough_step = (high-low+2*margin)/6
-        magnitude = 10**math.floor(math.log10(rough_step))
-        tick = next(x*magnitude for x in (1, 2, 5, 10) if x*magnitude >= rough_step)
+        limits, tick = effect_scale(signal, min(values), max(values))
         methods[method] = dict(first_min=None if action is None else action["at"], step=step,
-                               readout=f"仅 PI　{now[1]:+.{digits}f} {unit}　·　PI + {method.upper()}　"
-                                       f"{now[column]:+.{digits}f} {unit}　·　{comparison}",
-                               limits=[math.floor((low-margin)/tick)*tick, math.ceil((high+margin)/tick)*tick], tick=tick)
-    return dict(phase=phase, instruction=instruction, title=f"{name}偏差 ({unit})", unit=unit, methods=methods,
+                               readout=effect_readout(signal, method, now[1], now[column]), limits=limits, tick=tick)
+    deviation = {"C": "釜内浓度偏差 ΔC", "T": "釜内温度偏差 ΔT"}[signal]
+    return dict(phase=phase, instruction=instruction, title=f"{deviation} ({unit})", unit=unit, methods=methods,
                 reference=f"零线是健康工况的{name}（{trace['reference']:.6g} {unit}），越接近零表示偏差越小。"
                           "两组都用 PI 调冷却流量，自愈组还可调整进料浓度、进料温度和冷却液入口温度。",
                 domain=[points[0][0], max(points[0][0]+10., now[0])])

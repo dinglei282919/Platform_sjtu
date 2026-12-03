@@ -25,13 +25,17 @@ from web_backend.services.dnn_mpc import routes as dnn_mpc_routes
 from web_backend.services.healing import routes as healing_routes
 from web_backend.services.fdi import routes as fdi_routes
 from web_backend.services.replay import routes as replay_routes
+from web_backend.services.integrated import routes as integrated_routes
+from web_backend.services.experiment_records import RecordStore, routes as record_routes
+from web_backend.services.cstr_presence import routes as cstr_presence_routes
 from web_backend.services import anomaly, cdq, classification, path_picker, scoring, sdg, sil
-from platform_core.risk_control import FDI_TITLE, REPLAY_TITLE
+from platform_core.risk_control import RISK_MENU
 from platform_core.risk_control.service import ControlService
 
 
 task_manager = TaskManager()
 cstr_service = ControlService(task_manager)
+record_store = RecordStore()
 
 
 class ScoreRequest(BaseModel):
@@ -165,6 +169,7 @@ async def lifespan(_: FastAPI):
         task_manager = TaskManager()
     cstr_service = ControlService(task_manager)
     yield
+    record_store.clear()
     cstr_service.close()
     task_manager.shutdown()
 
@@ -207,7 +212,8 @@ def _bad_request(exc: Exception) -> HTTPException:
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "mode": "local-only", "host": "127.0.0.1", "frontend_built": (FRONTEND_DIST / "index.html").is_file()}
+    return {"status": "ok", "mode": "local-only", "host": "127.0.0.1",
+            "frontend_built": (FRONTEND_DIST / "index.html").is_file(), "cstr_presence": "multiplex-v1"}
 
 
 @app.post("/api/local-paths/select")
@@ -230,11 +236,8 @@ def modules() -> list[dict[str, str]]:
         {"id": "sdg", "name": "SIS自主化检测 · SDG-HAZOP", "status": "available"},
         {"id": "sil", "name": "在线SIL验证", "status": "available"},
         {"id": "anomaly", "name": "异常行为检测", "status": "available"},
-        {"id": "risk-overview", "name": "综合仿真展示", "status": "placeholder"},
-        {"id": "dnn-mpc", "name": "深度神经网络优化控制", "status": "available"},
-        {"id": "self-healing", "name": "多变量过程自愈控制", "status": "available"},
-        {"id": "fdi", "name": FDI_TITLE, "status": "available"},
-        {"id": "replay", "name": REPLAY_TITLE, "status": "available"},
+        *({"id": page_id, "name": title, "status": "available"}
+          for page_id, title in RISK_MENU),
     ]
 
 
@@ -364,6 +367,9 @@ app.include_router(dnn_mpc_routes(lambda: cstr_service, lambda: task_manager))
 app.include_router(healing_routes(lambda: cstr_service.healing))
 app.include_router(fdi_routes(lambda: cstr_service.fdi))
 app.include_router(replay_routes(lambda: cstr_service.replay))
+app.include_router(integrated_routes(lambda: cstr_service.integrated))
+app.include_router(record_routes(record_store))
+app.include_router(cstr_presence_routes(lambda: cstr_service))
 
 
 @app.get("/{requested_path:path}", include_in_schema=False)

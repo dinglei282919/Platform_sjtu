@@ -71,6 +71,9 @@ class Metrics:
 
 class EffectHistory:
     """Compact completed samples for the overview, including exact intervention boundaries."""
+    healthy_window_min = 10.
+    stride = 10
+
     def __init__(self, scenario, initial):
         self.signal = EFFECT_OUTPUT[scenario]
         self.reference = float(NOMINAL[STATE_NAMES.index(self.signal)])
@@ -89,7 +92,7 @@ class EffectHistory:
     def record(self, row, fault_seq):
         first_change = False
         if fault_seq is None:
-            while self.points and self.points[0][0] < row["t"] - 10.:
+            while self.points and self.points[0][0] < row["t"] - self.healthy_window_min:
                 self.points.popleft()
         else:
             for event in row["compensation"]:
@@ -100,7 +103,7 @@ class EffectHistory:
         if first_change:
             self.keep_latest()  # The command acts at the start of the interval.
         self.latest = self.point(row)
-        if first_change or row["seq"] % 10 == 0:
+        if first_change or row["seq"] % self.stride == 0:
             self.keep_latest()
 
     def snapshot(self):

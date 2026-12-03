@@ -3,7 +3,8 @@ import { api, ApiError } from '../api'
 import { emptyHandle, fdiOwners } from './cstrOwner'
 import { FormNumber, Page, SimulationBar, StageSwitch } from '../PlatformUI'
 import { useStoredState } from '../taskSession'
-import { SimulationLayout } from './SimulationLayout'
+import { ExperimentRecordReader } from './ExperimentRecordReader'
+import { RunActions, SimulationLayout } from './SimulationLayout'
 import { CstrProcessDiagram, ControlDiagram } from './CstrProcessDiagram'
 import {chartHelp, comparisonDomain, InteractiveComparisonTrend, pannedPosition,
   type ComparisonLine, type SamplePosition, type TrendNavigation} from './ComparisonTrend'
@@ -199,17 +200,16 @@ function Trial({side, visible, options}:{side:Side; visible:boolean; options:Opt
       <h3>仿真参数</h3>
       <div className="form-grid">
         <FormNumber label="噪声与初态种子" min={0} max={2147483647} step={1} decimals={0}
-          hint="相同种子复用同一组初态和噪声。"
+          hint={'可输入范围 0 至 2147483647（整数）。\n相同种子复用同一组初态和噪声。'}
           value={draft.seed} runningValue={snap.config.seed} onChange={seed=>setDraft({...draft,seed})}/>
         <FormNumber label="推进倍率" min={1} max={1200} step="any" decimals={1}
-          hint="可输入范围 1 至 1200 倍。"
+          hint={'可输入范围 1 至 1200 倍，最多 1 位小数。\n设置目标推进速度。60 倍时，每秒现实时间对应 1 分钟仿真时间。'}
           value={draft.speed} runningValue={snap.config.speed} onChange={speed=>setDraft({...draft,speed})}/>
       </div>
-      <button className="secondary" disabled={busy} onClick={()=>void command('reset')}>应用配置并复位</button>
-      <p className="cstr-data-help">{needsReset?'应用配置并复位可从验收工况切换到演示样本。':
+      <p className="cstr-data-help">{needsReset?'点击“复位”可应用配置，从验收工况切换到演示样本。':
         `每次注入单独评测，恢复观察最长 ${options.recovery_samples*options.sample_min} 仿真分钟。`}</p>
-      <div className="actions"><button className="secondary" disabled={busy||ended} onClick={()=>void command('end')}>结束试验</button>
-        <button className="secondary" disabled={busy} onClick={()=>void command('export')}>导出所选记录</button></div>
+      <RunActions disabled={busy} endDisabled={ended}
+        onEnd={()=>void command('end')} onReset={()=>void command('reset')} onExport={()=>void command('export')}/>
     </>}>
       <h3>闭环对照</h3>
       <header className="module-status-bar cstr-status" role="status">
@@ -278,6 +278,7 @@ export function FdiPage() {
     <StageSwitch id="fdi-stage" label="独立试验" tabs={['测量端','执行端']} selected={stage}
       select={index=>setSide(index===0?'measurement':'execution')}/>
     <section id="fdi-stage-panel" role="tabpanel" aria-labelledby={'fdi-stage-'+stage} className="cstr-stage">
+      <ExperimentRecordReader key={side} module={side === 'measurement' ? 'fdi_measurement' : 'fdi_execution'}/>
     {error && <div className="error" role="alert">{error} <button onClick={()=>{setError('');retry(n=>n+1)}}>重试</button></div>}
     {options ? (['measurement','execution'] as const).map(key=>
       <Trial key={key} side={key} visible={key===side} options={options}/>) : !error && <p className="module-status-bar" role="status">正在读取试验配置…</p>}

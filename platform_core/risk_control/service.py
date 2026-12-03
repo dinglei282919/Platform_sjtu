@@ -17,10 +17,10 @@ from .session_lifecycle import SessionRegistry
 from .healing_session import HealingService
 from .fdi_session import FdiService
 from .replay_session import ReplayService
+from .integrated_session import IntegratedService
 from .disturbance import options as disturbance_options
-from . import NAVIGATION
+from . import NAVIGATION, STAGES
 
-STAGES = ("风险场景下控制系统智能模型训练算法", "风险场景下智能模型优化控制算法")
 USER_DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
 TRAIN_DEFAULTS = dict(trajectories=240, length=48, epochs=320, seed=42, device="auto", lr=0.001)
 
@@ -54,6 +54,7 @@ class ControlService(SessionRegistry):
         self.healing = HealingService(self.root/"self-healing")
         self.fdi = FdiService(self.root/"fdi")
         self.replay = ReplayService(self.root/"replay")
+        self.integrated = IntegratedService(self.root/"integrated")
 
     def models(self):
         default = model.load()
@@ -273,4 +274,5 @@ class ControlService(SessionRegistry):
         self.healing.close()
         self.fdi.close()
         self.replay.close()
+        self.integrated.close()
         super().close()

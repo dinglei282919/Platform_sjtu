@@ -14,28 +14,29 @@ QUANTITIES = {"iae": "釜温 IAE (K·min)", "heat_rmse": "热负荷 RMSE (K/min)
 
 COLORS = {"raw":"#ffbd72", "guard":"#79baff", "candidate":"#70dbc1", "continuous":"#fa8faf",
           "fresh":"#99dfa5", "pi":"#cda5fe"}
-GUIDE = "观测支路可能收到旧测温，本地 PI 使用当前釜温。对比各组怎样估计热负荷、追加冷却流量。"
+GUIDE = ("观测支路可能收到旧测温，本地 PI 使用当前釜温。图中 k 为本拍采样号，j 为收到的测温副本的原始采样号。"
+         "对比各组怎样估计热负荷、追加冷却流量。")
 CASE_GUIDES = {"constant": "重放期间维持额外放热，可比较短时保持和两种本地重估的冷却流量。",
                "removed": "本段第 4 拍撤去额外放热。查看本地实测偏离预测后，各组何时减小附加冷却。"}
 
 
-def chart(title, unit, prefix, groups, reference_key=None, reference_label=None):
-    lines = [dict(key=prefix+g, arm=g, name=ARMS[g], color=COLORS[g], dashed=g in ("raw","pi"), optional=g in ("fresh","pi"))
+def chart(title, unit, prefix, symbol, groups, reference_key=None, reference_label=None):
+    lines = [dict(key=prefix+g, arm=g, name=f"{ARMS[g]} · {symbol}", color=COLORS[g], dashed=g in ("raw","pi"), optional=g in ("fresh","pi"))
              for g in groups]
     if reference_key:
         lines.append(dict(key=reference_key, name=reference_label, color="#c1c9d3", dashed=True, optional=False))
     return dict(title=title, unit=unit, lines=lines)
 
 
-SENSORS = {"Tc": "夹套冷却液出口温度", "T": "釜内物料温度"}
+SENSORS = {"Tc": "夹套冷却液出口温度 T_c", "T": "釜内物料温度 T"}
 OBSERVATIONS = {
-    key: dict(title="测量影响 · " + name, unit="K", lines=[
-        dict(key="local_"+key, name="本拍实测", color="#76d6be", dashed=False, optional=False),
-        dict(key="received_"+key, name="观测器收到", color="#ffbd72", dashed=True, optional=False)])
-    for key, name in SENSORS.items()}
-CHARTS = [OBSERVATIONS["Tc"], chart("控制作用 · 下发冷却阀流量指令", "L/min", "u_", ARMS),
-          chart("被控变量 · 真实釜温", "K", "T_", ARMS, "setpoint", "釜温设定")]
-HEAT_CHART = chart("热负荷估计", "K/min", "w_", [g for g in ARMS if g != "pi"], "heat", "仿真施加值")
+    key: dict(title="测量影响 · " + SENSORS[key], unit="K", lines=[
+        dict(key="local_"+key, name="本拍实测 " + symbol + "(k)", color="#76d6be", dashed=False, optional=False),
+        dict(key="received_"+key, name="观测器收到 " + symbol + "(j)", color="#ffbd72", dashed=True, optional=False)])
+    for key, symbol in (("Tc", "T_c,m"), ("T", "T_m"))}
+CHARTS = [OBSERVATIONS["Tc"], chart("控制作用 · 下发冷却阀流量指令 Q_c,cmd", "L/min", "u_", "Q_c,cmd", ARMS),
+          chart("被控变量 · 真实釜温 T", "K", "T_", "T", ARMS, "setpoint", "釜温设定 T_ref")]
+HEAT_CHART = chart("热负荷估计 ŵ", "K/min", "w_", "ŵ", [g for g in ARMS if g != "pi"], "heat", "仿真施加值 w")
 
 
 def trend(row, arm="guard"):

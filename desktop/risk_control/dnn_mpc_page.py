@@ -6,19 +6,20 @@ from uuid import uuid4
 
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
-                               QProgressBar, QSizePolicy, QWidget)
+                               QProgressBar, QSizePolicy, QStackedWidget, QWidget)
 
-from platform_core.risk_control import presentation
+from platform_core.risk_control import DNN_CONTROL_TITLE, DNN_TRAINING_TITLE, presentation
 from platform_core.risk_control.cstr import SAMPLE_MIN, TREND_INTERVALS, TREND_MAX_INTERVALS
 from platform_core.risk_control.disturbance import options as disturbance_options
 from platform_core.risk_control.dnn_mpc import dataset
 from platform_core.risk_control.dnn_mpc.mpc import Settings
-from platform_core.risk_control.service import STAGES, TRAIN_DEFAULTS
+from platform_core.risk_control.service import TRAIN_DEFAULTS
 
-from .controls import ControlComboBox, ControlTabWidget
+from .controls import ControlComboBox
 from .layout import FieldGrid, FlowRow, RunningValue, StagePage, StatusStrip, action_button, choice, field, label
 from .process_diagram import ProcessDiagram
 from .trends import Trend
+from .run_export import add_record_actions
 
 STATUS = {"ready": "就绪", "running": "运行中", "paused": "已暂停", "ended": "已结束", "queued": "排队中",
           "succeeded": "已完成", "failed": "失败", "cancelled": "已取消"}
@@ -51,7 +52,7 @@ def describe_number(form, key, box):
         form.add_hint(box, template.format(**bounds))
 
 
-class DnnMpcPage(ControlTabWidget):
+class DnnMpcPage(QStackedWidget):
     def __init__(self, service):
         super().__init__()
         self.setAccessibleName("深度神经网络优化控制工作流程")
@@ -69,14 +70,14 @@ class DnnMpcPage(ControlTabWidget):
         self._training_page()
         self._control_page()
         self.setCurrentIndex(1)
-        self.currentChanged.connect(self._tab_changed)
+        self.currentChanged.connect(self._stage_changed)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(300)
 
     def open_control(self):
         if self.currentIndex() == 1:
-            self._tab_changed()
+            self._stage_changed()
         else:
             self.setCurrentIndex(1)
 
@@ -95,7 +96,8 @@ class DnnMpcPage(ControlTabWidget):
 
     def _training_page(self):
         page = StagePage()
-        self.addTab(page, STAGES[0])
+        page.setAccessibleName(DNN_TRAINING_TITLE)
+        self.addWidget(page)
         left, pane = page.parameters, page.display
         left.addWidget(label("模型训练配置", "heading"))
         self.csv_button = self._button("选择文件", self._choose_csv, "small")
@@ -166,7 +168,8 @@ class DnnMpcPage(ControlTabWidget):
         page = StagePage()
         self.simulation_page = page
         page.add_simulation_bar(lambda kind: self._perform(lambda: self._command(kind)))
-        self.addTab(page, STAGES[1])
+        page.setAccessibleName(DNN_CONTROL_TITLE)
+        self.addWidget(page)
         left, pane = page.parameters, page.display
         left.addWidget(label("工况扰动", "heading"))
         pulse = FieldGrid(left)
@@ -200,11 +203,11 @@ class DnnMpcPage(ControlTabWidget):
         cfg = Settings(reference=433.0)
         self.controls = {
             "horizon": field(form, "预测时域", 3, 40, cfg.horizon),
-            "flow_min": field(form, "最小流量 (L/min)", 95, 148.55, cfg.flow_min, 1, 2),
-            "flow_max": field(form, "最大流量 (L/min)", 148.56, 200, cfg.flow_max, 1, 2),
+            "flow_min": field(form, "最小冷却流量 Q_c (L/min)", 95, 148.55, cfg.flow_min, 1, 2),
+            "flow_max": field(form, "最大冷却流量 Q_c (L/min)", 148.56, 200, cfg.flow_max, 1, 2),
             "move_weight": field(form, "流量变化权重", 0.005, 5, cfg.move_weight, 0.01, 3),
             "speed": field(form, "推进倍率", 0.25, 10, cfg.speed, 0.25, 2),
-            "reference": field(form, "釜温设定 (K)", 428, 434, cfg.reference, 0.25, 3)}
+            "reference": field(form, "釜温设定 T_ref (K)", 428, 434, cfg.reference, 0.25, 3)}
         for key, box in self.controls.items():
             describe_number(form, key, box)
         self.running_values = {key: RunningValue(form, box) for key, box in self.controls.items()}
@@ -219,8 +222,7 @@ class DnnMpcPage(ControlTabWidget):
             box.editingFinished.connect(self._update_pulse_hint)
         self._update_pulse_hint()
         left.addWidget(label(PARAMETER_HELP["apply"], "guide"))
-        commands = (("model", "应用所选模型"),
-                    ("reset", "应用配置并复位"), ("end", "结束"), ("reference", "更新设定值"))
+        commands = (("model", "应用所选模型"), ("reference", "更新设定值"))
         self.command_buttons = {key: self._button(title, lambda k=key: self._command(k)) for key, title in commands}
         left.addLayout(FlowRow(*self.command_buttons.values()))
 
@@ -242,7 +244,9 @@ class DnnMpcPage(ControlTabWidget):
         self.update_button.hide()
         self.cancel_update.hide()
         left.addLayout(FlowRow(self.update_button, self.cancel_update))
-        left.addWidget(self._button("导出实验记录", self._export, "link"), 0, Qt.AlignLeft)
+        self.command_buttons["end"], self.command_buttons["reset"], self.save = add_record_actions(
+            page, "dnn", lambda kind: self._perform(lambda: self._command(kind)),
+            lambda: self._perform(self._export))
 
         pane.addWidget(label("在线闭环仿真", "heading"))
         self.status_label = StatusStrip()
@@ -280,8 +284,8 @@ class DnnMpcPage(ControlTabWidget):
         pane.addLayout(FlowRow(self.history_label, self.history_position, span_group, self.reset_scale, self.follow,
                                grow=self.history_position))
         pane.addWidget(label("在绘图区内按住左键拖动可平移曲线，双击恢复默认实时视图。滚轮滚动页面，Shift + 滚轮缩放当前纵轴。", "guide"))
-        self.temp = Trend("釜内温度 (K)", ("实际釜温", "设定值"), "仿真时间 (min)", "K")
-        self.flow = Trend("冷却液流量 (L/min)", ("实际施加", "控制指令"), "仿真时间 (min)", "L/min")
+        self.temp = Trend("釜内温度 T (K)", ("实际釜温 T", "设定值 T_ref"), "仿真时间 (min)", "K")
+        self.flow = Trend("冷却液流量 Q_c (L/min)", ("实际流量 Q_c", "控制指令 Q_c,cmd"), "仿真时间 (min)", "L/min")
         for chart in (self.temp, self.flow):
             chart.setMinimumHeight(260)
             chart.pan_to.connect(self._drag_time)
@@ -289,7 +293,7 @@ class DnnMpcPage(ControlTabWidget):
             chart.scale_changed.connect(self._sync_scale_button)
             pane.addWidget(chart.heading)
             pane.addWidget(chart)
-        self.pulse_key = label("阴影为扰动施加时段，恒流对照保持施加前的冷却液流量。", "guide")
+        self.pulse_key = label("阴影为扰动施加时段，恒流对照保持施加前的冷却液流量 Q_c。", "guide")
         self.pulse_key.hide()
         pane.addWidget(self.pulse_key)
         self.control_msg = label("", "guide")
@@ -407,7 +411,7 @@ class DnnMpcPage(ControlTabWidget):
 
     def _export(self):
         s = self._ensure_session()
-        self._save_json("导出实验记录", "cstr-run.json", s.export)
+        self._save_json("导出记录", f"cstr-mpc-run-{s.run}.json", s.export)
 
     def _save_json(self, title, filename, get_data):
         path, _ = QFileDialog.getSaveFileName(self, title, str(
@@ -415,7 +419,7 @@ class DnnMpcPage(ControlTabWidget):
         if path:
             Path(path).write_text(json.dumps(get_data(), ensure_ascii=False, indent=2), encoding="utf-8")
 
-    def _tab_changed(self):
+    def _stage_changed(self):
         if self.currentIndex() == 1:
             self._perform(self._ensure_session)
             self.refresh()
@@ -469,7 +473,8 @@ class DnnMpcPage(ControlTabWidget):
         self.pulse_key.setVisible(bool(bands or groups))
         for chart, actual, target, column in ((self.temp, "T", "T_ref", 1), (self.flow, "Qc", "Qc_cmd", 2)):
             curves = [[(point[0], point[column]) for point in group] for group in groups]
-            chart.draw([(r["t"], r[actual], r[target]) for r in rows], domain, curves, bands, context=self.last_run)
+            chart.draw([(r["t"], r[actual], r[target]) for r in rows], domain, curves, bands,
+                       context=self.last_run, group_label="恒流对照 T" if actual == "T" else "恒流对照 Q_c")
         self.history_position.setRange(1-span, max(0, self.last_seq-1))
         self.history_position.setValue(first)
         self.follow.setEnabled(self.pinned is not None)
@@ -500,8 +505,8 @@ class DnnMpcPage(ControlTabWidget):
                         m = result["test"]
                         reasons = result.get("validation", {}).get("reasons", [])
                         self.metrics.setText("\n".join((
-                            "测试集 RMSE", f"单步 (C, T, Tc)　{format_values(m['one_rmse'])}",
-                            f"滚动 (C, T, Tc)　{format_values(m['rollout_rmse'])}",
+                            "测试集 RMSE", f"单步 (C, T, T_c)　{format_values(m['one_rmse'])}",
+                            f"滚动 (C, T, T_c)　{format_values(m['rollout_rmse'])}",
                             f"模型　{result['model'] or '验证未通过'}", *reasons)))
                         self.metrics.show()
                         self.reload_models()
@@ -549,14 +554,14 @@ class DnnMpcPage(ControlTabWidget):
         self.trial_label.setVisible(bool(results))
         if results:
             self.trial_label.setText(results)
-            self.trial_label.setToolTip("阴影为扰动施加区间。恒流对照保持施加前的冷却液流量。")
+            self.trial_label.setToolTip("阴影为扰动施加区间。恒流对照保持施加前的冷却液流量 Q_c。")
         model_title = "默认 CSTR 模型" if snap["model"] == self.default_model_version else "当前模型"
         control = presentation.control_status(snap)
         self.control_alarm.setText(control["message"])
         self.control_alarm.setStyleSheet("color: #ffbe78;" if control["active"] else "")
         self.control_alarm.setVisible(bool(control["message"]))
         self.status_label.show_state(state, STATUS[state], f"仿真时间 {live['t']:.2f} min",
-                                     f"温度偏差 {live['T']-live['T_ref']:.2f} K",
+                                     f"釜温偏差 T − T_ref {live['T']-live['T_ref']:.2f} K",
                                      f"{model_title}　{snap['model']}", control["timing"])
         self.simulation_page.show_simulation_state(state, live["t"])
         allowed = {"ready": {"model", "reset", "reference", "end"}, "running": {"model", "reset", "reference", "end"},

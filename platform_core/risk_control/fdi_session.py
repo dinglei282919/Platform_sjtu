@@ -12,7 +12,8 @@ from .comparison_service import ComparisonService, sample_bands
 from .fdi import BOOK, DEMO_VIEWS, FIXED_PRIMARY_WEIGHT, GROUPS, RECOVERY_STEPS, Comparison, Config
 from .fdi_control import DT, Gate, LoopSettings
 from .fdi_metrics import Scores
-from .journal import Journal
+from .journal import Journal, JournalReader
+from .run_audit import RunAudit
 from .session_lifecycle import lease_action
 
 
@@ -22,7 +23,7 @@ class FdiSession:
         self.root, self.lock = root, Condition()
         self.closed, self.leased = False, lease
         self.connections, self.last_seen = 0, time.monotonic()
-        self.archives, self.receipts = {}, {}
+        self.audit = RunAudit(root, self.id, DT)
         self._new_run(config, auto_start)
         self.worker = Thread(target=self._loop, daemon=True, name="cstr-fdi")
         self.worker.start()
@@ -39,8 +40,9 @@ class FdiSession:
                     self.status = "ended"
                     self._finalize()
                 segment = self._segment_summary()
-                self.past_segments[segment["segment"]] = segment, list(self.recent)
-                self.archives[self.run] = (self._summary(), self.log, self.event_id, self.past_segments)
+                self.audit.save_segment(self.run, segment, list(self.recent))
+                self.audit.archive(self.run, asdict(self.config), self.seq, self.status, self.error,
+                                   details=[self._summary(), self.event_id])
         except Exception:
             log.close()
             raise
@@ -50,7 +52,6 @@ class FdiSession:
         self.finalized = self.failed = self.lease_paused = False
         self.error, self.pending, self.preview = "", None, True
         self.pending_scenario = None
-        self.past_segments = {}
         self.samples, self.recent = deque(maxlen=240), deque(maxlen=64)
         self.scores = {key: Scores() for key in GROUPS[config.side]}
         self.cycles, self.overruns, self.init_ms = deque(maxlen=1000), 0, None
@@ -109,7 +110,7 @@ class FdiSession:
             previous = self._segment_summary(interrupted=True)
         row, events = self.engine.advance(action, scenario=self.pending_scenario)
         if previous is not None:
-            self.past_segments[previous["segment"]] = previous, list(self.recent)
+            self.audit.save_segment(self.run, previous, list(self.recent))
             if previous["segment"]:
                 last = self.samples[-1]["groups"]
                 self.scores = {arm: Scores(point if point["valid"] else None) for arm, point in last.items()}
@@ -192,21 +193,19 @@ class FdiSession:
                 raise KeyError("会话已释放")
             if not isinstance(key, str) or not 1 <= len(key) <= 128:
                 raise ValueError("需要有效指令标识")
-            if key in self.receipts:
-                request, reply = self.receipts[key]
-                if request != (run, kind, settings):
-                    raise ValueError("指令标识已用于其他操作")
-                return reply
-            if self.run != run:
-                raise ValueError("运行已复位，请刷新后重试")
-            if settings is not None and kind not in ("reset", "begin"):
-                raise ValueError("配置变更需要应用并复位")
-            self._apply(kind, settings, key)
-            self.last_seen, self.lease_paused = time.monotonic(), False
-            reply = dict(run=self.run, seq=self.seq, status=self.status, pending=self.pending, key=key)
-            self.receipts[key] = ((run, kind, settings), reply)
-            self.lock.notify_all()
-            return reply
+            request = [run, kind, settings]
+            return self.audit.apply_once(key, request, lambda: self._apply_command(kind, key, run, settings))
+
+    def _apply_command(self, kind, key, run, settings):
+        if self.run != run:
+            raise ValueError("运行已复位，请刷新后重试")
+        if settings is not None and kind not in ("reset", "begin"):
+            raise ValueError("配置变更需要应用并复位")
+        self._apply(kind, settings, key)
+        self.last_seen, self.lease_paused = time.monotonic(), False
+        reply = dict(run=self.run, seq=self.seq, status=self.status, pending=self.pending, key=key)
+        self.lock.notify_all()
+        return reply
 
     def _apply(self, kind, settings, key):
         if kind == "reset":
@@ -296,18 +295,17 @@ class FdiSession:
             return dict(**self._summary(), resync=resync, latest=self.samples[-1] if self.samples else None,
                         bands=sample_bands(self.samples),
                         samples=[row for row in self.samples if resync or row["seq"] > after],
-                        archives=[dict(run=k, seq=v[0]["seq"], config=v[0]["config"]) for k,v in self.archives.items()])
+                        archives=self.audit.archive_list(include_config=True))
 
     def _recording(self, run):
         if run in (None, self.run):
-            return self._summary(), self.log, self.event_id, self.past_segments
-        if run not in self.archives:
-            raise KeyError("找不到本会话的运行记录")
-        return self.archives[run]
+            return self._summary(), self.log, self.event_id
+        meta, event_id = self.audit.archive_details(run)
+        return meta, JournalReader(self.root, run), event_id
 
     def window(self, run, first, count):
         with self.lock:
-            meta, log, _, past = self._recording(run)
+            meta, log, _ = self._recording(run)
             if first < 0 or first > meta["seq"] or not 1 <= count <= 240:
                 raise ValueError("采样窗口无效")
             last = min(meta["seq"], first+count-1)
@@ -315,15 +313,15 @@ class FdiSession:
         rows = log.samples_between(barrier, first, last)
         segment = rows[-1].get("segment", meta["segment"])
         if segment != meta["segment"]:
-            summary, events = past[segment]
+            summary, events = self.audit.segment(meta["run"], segment)
             meta = {**meta, **summary, "recent": events}
         return dict(**meta, latest=rows[-1], samples=rows, bands=sample_bands(rows))
 
     def export(self, run=None):
         with self.lock:
-            meta, log, number, past = self._recording(run)
-            segments = [summary for index, (summary, _) in past.items() if index]
-            if meta["segment"] and meta["segment"] not in past:
+            meta, log, number = self._recording(run)
+            segments = self.audit.segments(meta["run"])
+            if meta["run"] == self.run and meta["segment"]:
                 segments.append(self._segment_summary())
             barrier = log.barrier()
         initial_scenario = meta["config"]["scenario"]

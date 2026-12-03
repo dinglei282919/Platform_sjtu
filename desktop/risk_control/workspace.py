@@ -1,33 +1,14 @@
 """Route desktop risk-control pages and manage their shared service."""
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
-from platform_core.risk_control import FDI_TITLE, HEALING_TITLE, NAVIGATION, REPLAY_TITLE
+from platform_core.risk_control import (CCSC_TITLE, DNN_CONTROL_TITLE, DNN_TRAINING_TITLE,
+                                       FDI_TITLE, NAVIGATION, REPLAY_TITLE, SCSC_TITLE)
 from platform_core.risk_control.service import ControlService
 from platform_core.task_manager import TaskManager
 
 from .controls import control_page_style
 from .dnn_mpc_page import DnnMpcPage
-from .layout import label
-
-
-def overview_page():
-    page = QWidget()
-    outer = QVBoxLayout(page)
-    outer.setContentsMargins(0, 0, 0, 0)
-    card = QFrame()
-    card.setObjectName("deferred")
-    layout = QVBoxLayout(card)
-    layout.setContentsMargins(18, 28, 18, 28)
-    texts = (("综合仿真展示待接入", "heading"),
-             ("从顶部“风险管控优化决策”菜单可分别运行 DNN-MPC、自愈控制、FDI 和重放控制试验。", "guide"))
-    for text, role in texts:
-        line = label(text, role)
-        line.setAlignment(Qt.AlignCenter)
-        layout.addWidget(line)
-    outer.addWidget(card)
-    outer.addStretch()
-    return page
+from .integrated_page import IntegratedPage
 
 
 class RiskWorkspace(QWidget):
@@ -42,38 +23,48 @@ class RiskWorkspace(QWidget):
         self.pages = QStackedWidget()
         shell.addWidget(self.pages)
         self.dnn_mpc_page = DnnMpcPage(self.service)
-        self.pages.addWidget(overview_page())
+        self.integrated_page = IntegratedPage(getattr(self.service, "integrated", None))
+        self.pages.addWidget(self.integrated_page)
         self.pages.addWidget(self.dnn_mpc_page)
-        self.healing_page = None
+        self.healing_pages = {}
         self.fdi_page = None
         self.replay_page = None
-        for _ in NAVIGATION[2:]:
-            self.pages.addWidget(QWidget())
+        self.current_page = NAVIGATION[0]
 
     def select_page(self, name):
-        index = NAVIGATION.index(name) if name in NAVIGATION else 0
-        if ((name == HEALING_TITLE and self.healing_page is None) or
-                (name == FDI_TITLE and self.fdi_page is None) or
-                (name == REPLAY_TITLE and self.replay_page is None)):
-            if name == HEALING_TITLE:
-                from .healing_page import HealingPage
-                page = self.healing_page = HealingPage(self.service.healing)
-            elif name == FDI_TITLE:
-                from .fdi_page import FdiPage
-                page = self.fdi_page = FdiPage(self.service.fdi)
+        if name in (DNN_TRAINING_TITLE, DNN_CONTROL_TITLE):
+            page = self.dnn_mpc_page
+            if name == DNN_CONTROL_TITLE:
+                page.open_control()
             else:
+                page.setCurrentIndex(0)
+        elif name in (SCSC_TITLE, CCSC_TITLE):
+            method = "scsc" if name == SCSC_TITLE else "ccsc"
+            if method not in self.healing_pages:
+                from .healing_page import HealingPage
+                self.healing_pages[method] = HealingPage(self.service.healing, method)
+                self.pages.addWidget(self.healing_pages[method])
+            page = self.healing_pages[method]
+        elif name == FDI_TITLE:
+            if self.fdi_page is None:
+                from .fdi_page import FdiPage
+                self.fdi_page = FdiPage(self.service.fdi)
+                self.pages.addWidget(self.fdi_page)
+            page = self.fdi_page
+        elif name == REPLAY_TITLE:
+            if self.replay_page is None:
                 from .replay_page import ReplayPage
-                page = self.replay_page = ReplayPage(self.service.replay)
-            previous = self.pages.widget(index)
-            self.pages.removeWidget(previous)
-            previous.deleteLater()
-            self.pages.insertWidget(index, page)
-        self.pages.setCurrentIndex(index)
-        if name == NAVIGATION[1]:
-            self.dnn_mpc_page.open_control()
+                self.replay_page = ReplayPage(self.service.replay)
+                self.pages.addWidget(self.replay_page)
+            page = self.replay_page
+        else:
+            name, page = NAVIGATION[0], self.integrated_page
+        self.current_page = name
+        self.pages.setCurrentWidget(page)
 
     def shutdown(self):
-        for page in (self.dnn_mpc_page, self.healing_page, self.fdi_page, self.replay_page):
+        self.integrated_page.shutdown()
+        for page in (self.dnn_mpc_page, *self.healing_pages.values(), self.fdi_page, self.replay_page):
             if page is not None:
                 page.stop_display()
         self.service.close()

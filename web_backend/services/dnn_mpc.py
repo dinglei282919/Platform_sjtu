@@ -136,7 +136,9 @@ def routes(service, task_manager):
     @router.get("/sessions/{identifier}/export")
     def cstr_export(identifier: str):
         session = call(service().session, identifier)
-        return JSONResponse(session.export(), headers={"Content-Disposition": 'attachment; filename="cstr-run.json"'})
+        report = session.export()
+        filename = f"cstr-mpc-run-{report['run']}.json"
+        return JSONResponse(report, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
     @router.delete("/sessions/{identifier}")
     def cstr_release(identifier: str, owner: Owner = None):

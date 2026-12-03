@@ -11,6 +11,7 @@ from .dnn_mpc.dataset import Trajectories
 from .dnn_mpc.mpc import check_reference, solve
 from .dnn_mpc.supervision import DISPATCH_RESERVE_S, PI_KP, TRANSFER_STEP, Decision, SolverWorker, backup_flow
 from .journal import Journal
+from .run_audit import RunAudit
 from .session_lifecycle import lease_action
 from .disturbance import DEFAULT_CYCLES, InletTrial
 
@@ -29,7 +30,7 @@ class Session:
         self.auto_start = auto_start
         self.owner_connections = 0
         self.lease_paused = False
-        self.seen = {}
+        self.audit = RunAudit(root, self.id, SAMPLE_MIN)
         self.initial_model = model
         self.auto_enabled = submit_update is not None
         self.update_device = "auto"
@@ -192,81 +193,84 @@ class Session:
 
     def command(self, kind, key, *, value=None, reset_model=None, settings=None, preset=None, duration_cycles=None):
         with self.lock:
-            if not key or len(key) > 128:
+            if not isinstance(key, str) or not 1 <= len(key) <= 128:
                 raise ValueError("指令需要有效标识")
-            if key in self.seen:
-                return self.seen[key]
-            if self.closed:
-                raise ValueError("会话已关闭")
-            self.last_seen = time.monotonic()
-            details = {}
-            if kind in ("start", "resume") and self.status in ("ready", "paused"):
-                self.status, self.error = "running", None
-                self.lease_paused = False
-            elif kind == "pause" and self.status in ("running", "ready", "paused"):
-                self.lease_paused = False
-                self.status = "paused"
-                self.in_flight = False
-                self.generation += 1
-            elif kind == "reference" and self.status != "ended":
-                ref = check_reference(value)
-                if self.pending_ref:
-                    self._event("reference_superseded", key=self.pending_ref[0])
-                self.pending_ref = key, ref
-            elif kind == "disturbance" and self.status != "ended":
-                if self.disturbance and self.disturbance.phase in ("queued", "active", "recovery"):
-                    raise ValueError("已有扰动试验正在进行")
-                cycles = DEFAULT_CYCLES if duration_cycles is None else duration_cycles
-                self.disturbance = InletTrial(key, preset, cycles)
-                details = self.disturbance.summary(self.seq)
-            elif kind == "clear_disturbance" and self.status != "ended":
-                if self.disturbance is None:
-                    raise ValueError("当前没有待撤除的扰动")
-                self.disturbance.clear()
-                details = self.disturbance.summary(self.seq)
-            elif kind == "model" and self.status != "ended":
-                if reset_model is None or not reset_model.metadata.get("acceptance", {}).get("passed"):
-                    raise ValueError("请选择已通过闭环验证的模型")
-                if self.trial_previous is not None:
-                    raise ValueError("请等待当前模型完成首个控制周期")
-                self._cancel_update()
-                if reset_model.version != self.model.version:
-                    self.update_cutoff = self.seq
-                    info = dict(id=key, run=self.run, base=self.model.version, cancel=Event())
-                    self._event("model_requested", key=key, version=reset_model.version)
-                    self.pending = reset_model, info, self.event_number
-            elif kind == "reset":
-                self._cancel_update()
-                self.generation += 1
-                try:
-                    self._event("reset", key=key)
-                except (OSError, RuntimeError) as exc:
-                    # The new journal records a failure to close out the previous run.
-                    self.error = str(exc)
-                previous_log_error = self.log.error or self.error
-                self.log.close()
-                if reset_model is not None:
-                    self.initial_model = reset_model
-                if settings is not None:
-                    self.settings = settings
-                self._init_run()
-                if previous_log_error:
-                    self._event("previous_run_error", reason=previous_log_error)
-            elif kind == "end" and self.status != "ended":
-                if self.disturbance and self.disturbance.phase in ("queued", "active", "recovery"):
-                    self.disturbance.phase = "interrupted"
-                    self._event("disturbance_interrupted", **self.disturbance.summary(self.seq))
-                self._cancel_update()
-                self.generation += 1
-                self.status = "ended"
-                self.lease_paused = False
-            else:
-                raise ValueError(f"当前状态 {self.status} 无法执行 {kind}")
-            self._event(kind if kind != "reference" else "reference_queued", key=key, value=value, **details)
-            answer = dict(key=key, run=self.run, status=self.status, seq=self.seq)
-            self.seen[key] = answer
-            self.lock.notify_all()
-            return answer
+            request = [kind, value, reset_model.version if reset_model is not None else None,
+                       asdict(settings) if settings is not None else None, preset, duration_cycles]
+            return self.audit.apply_once(key, request, lambda: self._apply_command(
+                kind, key, value, reset_model, settings, preset, duration_cycles))
+
+    def _apply_command(self, kind, key, value, reset_model, settings, preset, duration_cycles):
+        if self.closed:
+            raise ValueError("会话已关闭")
+        self.last_seen = time.monotonic()
+        details = {}
+        if kind in ("start", "resume") and self.status in ("ready", "paused"):
+            self.status, self.error = "running", None
+            self.lease_paused = False
+        elif kind == "pause" and self.status in ("running", "ready", "paused"):
+            self.lease_paused = False
+            self.status = "paused"
+            self.in_flight = False
+            self.generation += 1
+        elif kind == "reference" and self.status != "ended":
+            ref = check_reference(value)
+            if self.pending_ref:
+                self._event("reference_superseded", key=self.pending_ref[0])
+            self.pending_ref = key, ref
+        elif kind == "disturbance" and self.status != "ended":
+            if self.disturbance and self.disturbance.phase in ("queued", "active", "recovery"):
+                raise ValueError("已有扰动试验正在进行")
+            cycles = DEFAULT_CYCLES if duration_cycles is None else duration_cycles
+            self.disturbance = InletTrial(key, preset, cycles)
+            details = self.disturbance.summary(self.seq)
+        elif kind == "clear_disturbance" and self.status != "ended":
+            if self.disturbance is None:
+                raise ValueError("当前没有待撤除的扰动")
+            self.disturbance.clear()
+            details = self.disturbance.summary(self.seq)
+        elif kind == "model" and self.status != "ended":
+            if reset_model is None or not reset_model.metadata.get("acceptance", {}).get("passed"):
+                raise ValueError("请选择已通过闭环验证的模型")
+            if self.trial_previous is not None:
+                raise ValueError("请等待当前模型完成首个控制周期")
+            self._cancel_update()
+            if reset_model.version != self.model.version:
+                self.update_cutoff = self.seq
+                info = dict(id=key, run=self.run, base=self.model.version, cancel=Event())
+                self._event("model_requested", key=key, version=reset_model.version)
+                self.pending = reset_model, info, self.event_number
+        elif kind == "reset":
+            self._cancel_update()
+            self.generation += 1
+            try:
+                self._event("reset", key=key)
+            except (OSError, RuntimeError) as exc:
+                # The new journal records a failure to close out the previous run.
+                self.error = str(exc)
+            previous_log_error = self.log.error or self.error
+            self.log.close()
+            if reset_model is not None:
+                self.initial_model = reset_model
+            if settings is not None:
+                self.settings = settings
+            self._init_run()
+            if previous_log_error:
+                self._event("previous_run_error", reason=previous_log_error)
+        elif kind == "end" and self.status != "ended":
+            if self.disturbance and self.disturbance.phase in ("queued", "active", "recovery"):
+                self.disturbance.phase = "interrupted"
+                self._event("disturbance_interrupted", **self.disturbance.summary(self.seq))
+            self._cancel_update()
+            self.generation += 1
+            self.status = "ended"
+            self.lease_paused = False
+        else:
+            raise ValueError(f"当前状态 {self.status} 无法执行 {kind}")
+        self._event(kind if kind != "reference" else "reference_queued", key=key, value=value, **details)
+        answer = dict(key=key, run=self.run, status=self.status, seq=self.seq)
+        self.lock.notify_all()
+        return answer
 
     def prepare_update(self, *, automatic=False):
         with self.lock:

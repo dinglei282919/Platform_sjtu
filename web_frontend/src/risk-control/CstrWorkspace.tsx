@@ -1,33 +1,30 @@
 import { Component, type ReactNode } from 'react'
 import { Page } from '../PlatformUI'
-import { dnnOwner, fdiOwners, healingOwner, replayOwner, useLivePresence } from './cstrOwner'
-import { DNN_TITLE, DnnMpcPage } from './DnnMpcPage'
-import { HEALING_TITLE, HealingPage } from './HealingPage'
+export { useCstrPresence } from './cstrPresence'
+import { DNN_TITLES, DnnMpcPage } from './DnnMpcPage'
+import { HEALING_TITLES, HealingPage } from './HealingPage'
 import { FDI_TITLE, FdiPage } from './FdiPage'
 import { REPLAY_TITLE, ReplayPage } from './ReplayPage'
+import { IntegratedPage } from './IntegratedPage'
 import './risk-control.css'
 
 export type RiskId =
   | 'risk-overview'
+  | 'dnn-training'
   | 'dnn-mpc'
   | 'fdi'
   | 'replay'
-  | 'self-healing'
+  | 'self-healing-scsc'
+  | 'self-healing-ccsc'
 export const riskEntries: { id: RiskId; name: string }[] = [
   { id: 'risk-overview', name: '综合仿真展示' },
-  { id: 'dnn-mpc', name: DNN_TITLE },
-  { id: 'self-healing', name: HEALING_TITLE },
+  { id: 'dnn-training', name: DNN_TITLES.training },
+  { id: 'dnn-mpc', name: DNN_TITLES.control },
+  { id: 'self-healing-scsc', name: HEALING_TITLES.scsc },
+  { id: 'self-healing-ccsc', name: HEALING_TITLES.ccsc },
   { id: 'fdi', name: FDI_TITLE },
   { id: 'replay', name: REPLAY_TITLE },
 ]
-
-export function useCstrPresence() {
-  useLivePresence(dnnOwner)
-  useLivePresence(healingOwner)
-  useLivePresence(fdiOwners.measurement)
-  useLivePresence(fdiOwners.execution)
-  useLivePresence(replayOwner)
-}
 
 class CstrPageBoundary extends Component<{ active: RiskId; children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
@@ -52,16 +49,11 @@ class CstrPageBoundary extends Component<{ active: RiskId; children: ReactNode }
 
 export function CstrWorkspace({ active }: { active: RiskId }) {
   return <CstrPageBoundary active={active}>
-    {/* Keep drafts and the training task when switching between control modules. */}
-    <DnnMpcPage visible={active === 'dnn-mpc'} />
-    {active === 'self-healing' && <HealingPage />}
+    <DnnMpcPage mode={active === 'dnn-training' ? 'training' : active === 'dnn-mpc' ? 'control' : null} />
+    <HealingPage method="scsc" visible={active === 'self-healing-scsc'} />
+    <HealingPage method="ccsc" visible={active === 'self-healing-ccsc'} />
     {active === 'fdi' && <FdiPage />}
     {active === 'replay' && <ReplayPage />}
-    {active === 'risk-overview' && <Page title="综合仿真展示">
-      <section className="deferred">
-        <h3>综合仿真展示待接入</h3>
-        <p>从顶部“风险管控优化决策”菜单可分别运行 DNN-MPC、自愈控制、FDI 和重放控制试验。</p>
-      </section>
-    </Page>}
+    {active === 'risk-overview' && <IntegratedPage />}
   </CstrPageBoundary>
 }

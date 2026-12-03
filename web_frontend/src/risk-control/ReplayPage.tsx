@@ -4,7 +4,9 @@ import { emptyHandle, replayOwner } from './cstrOwner'
 import { FormNumber, Page, SimulationBar } from '../PlatformUI'
 import {chartHelp, comparisonDomain, InteractiveComparisonTrend, pannedPosition,
   type ComparisonLine, type SamplePosition, type TrendNavigation} from './ComparisonTrend'
-import { SimulationLayout } from './SimulationLayout'
+import { ExperimentRecordReader } from './ExperimentRecordReader'
+import { historyQuery, matchesHistory, RunHistory } from './RunHistory'
+import { downloadFromUrl, RunActions, SimulationLayout } from './SimulationLayout'
 import { CstrProcessDiagram, ControlDiagram } from './CstrProcessDiagram'
 
 type Config = {scenario:string; speed:number}
@@ -70,8 +72,8 @@ export function ReplayPage() {
       try {
         if(submitting.current)return
         const h=await replayOwner.ensure()
-        const q=new URLSearchParams({arm})
-        if(historyRun && historyAt!==undefined){q.set('run',historyRun);q.set('at',String(historyAt))}
+        const q=historyQuery(historyRun, historyAt)
+        q.set('arm',arm)
         let data:Frame
         try {data=await replayOwner.request<Frame>(h,'?'+q.toString())}
         catch(e){
@@ -106,7 +108,7 @@ export function ReplayPage() {
   const v=frame?.display
   const process=frame?.process
   const sampleReady = frame?.arm === arm && (position
-    ? !frame.following && frame.run === position.run && frame.point?.seq === position.at
+    ? !frame.following && matchesHistory(frame, position.run, position.at)
     : frame.following)
   const archive = frame?.archives.find(entry => entry.run === position?.run)
   const lastSample = Math.max(0, archive?.last ?? frame?.live_seq ?? 0)
@@ -117,10 +119,12 @@ export function ReplayPage() {
   const bands=sameSource ? frame.bands : []
   const availableArms=frame?.available_arms??[]
   const navigation:TrendNavigation={domain,pan:left=>{
+    if (!sameSource || !frame.point) return
     const next=pannedPosition(run,lastSample,left,period)
     if(next.first!==Math.round(domain[0]/period)) setPosition(next)
   },restore:()=>{setPosition(null);resetScales(n=>n+1)}}
   return <Page title={REPLAY_TITLE} className="cstr-page">
+    <ExperimentRecordReader module="replay"/>
     {error && <div role="alert" className="error">{error} {!options && <button onClick={()=>{setError('');retryConfig(k=>k+1)}}>重试</button>}</div>}
     {options&&frame&&draft?<div className="cstr-stage">
       <SimulationBar state={frame.status} time={Math.max(0,frame.live_seq)*options.sample_min} busy={busy} command={k=>void command(k)}/>
@@ -130,22 +134,22 @@ export function ReplayPage() {
         <label>本次重放的热负荷工况<select value={draft.scenario} onChange={e=>setDraft({...draft,scenario:e.target.value})}>
           {Object.entries(options.scenarios).map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label>
         <p className="cstr-data-help">{options.case_guides[draft.scenario]}</p>
-        <div className="actions"><button disabled={busy||!!position||!!frame.pending||!!frame.error} onClick={()=>void command('begin')}>
+        <div className="actions"><button disabled={busy||frame.status==='ended'||!!position||!!frame.pending||!!frame.error} onClick={()=>void command('begin')}>
           {frame.segment?'再次注入测温重放':'注入测温重放'}</button>
-          {frame.pending==='begin'&&<button className="secondary" disabled={busy||!!position} onClick={()=>void command('cancel')}>取消待注入</button>}
-          {frame.phase==='active'&&!frame.pending&&<button className="secondary" disabled={busy||!!position} onClick={()=>void command('finish')}>提前结束本段</button>}</div>
+          {frame.pending==='begin'&&<button className="secondary" disabled={busy||frame.status==='ended'||!!position} onClick={()=>void command('cancel')}>取消待注入</button>}
+          {frame.phase==='active'&&!frame.pending&&<button className="secondary" disabled={busy||frame.status==='ended'||!!position} onClick={()=>void command('finish')}>提前结束本段</button>}</div>
         <p className="cstr-data-help">{position?'正在查看历史 · 回到实时后可注入':frame.phase_label}</p>
         <FormNumber label="推进倍率" value={draft.speed} runningValue={frame.live_config.speed} min={1} max={1200} step={1}
+          hint={'可输入范围 1 至 1200 倍（整数），默认 30 倍。\n自动运行时，30 倍表示每 1 秒实际时间约推进 30 秒仿真时间。'}
           decimals={0} onChange={speed=>setDraft({...draft,speed})}/>
-        <div className="actions"><button className="secondary" disabled={busy} onClick={()=>void command('reset')}>应用配置并复位</button></div>
-        <p className="cstr-data-help">每轮先生成 0–4.9 min 的正常测温记录，3.0 min 起额外放热。复位会新开一轮。</p>
+        <p className="cstr-data-help">每轮先生成 0–4.9 min 的正常测温记录，3.0 min 起额外放热。复位会应用所选工况与倍率并新开一轮。</p>
+        <RunActions disabled={busy} endDisabled={frame.status==='ended' || !!position}
+          onEnd={()=>void command('end')} onReset={()=>void command('reset')}
+          onExport={()=>downloadFromUrl(`/api/cstr/replay/sessions/${replayOwner.stored()?.id}/export?run=${encodeURIComponent(run)}`, `cstr-replay-${run}.json`)}/>
       </>}>
         <h3>反应釜工艺与测温支路</h3>
-        <div className="form-grid"><label>运行记录<select value={position?.run??frame.live_run} onChange={e=>{
-          const entry=frame.archives.find(a=>a.run===e.target.value)
-          setPosition(entry?{run:entry.run,at:entry.last}:null)
-        }}><option value={frame.live_run}>本轮</option>{[...frame.archives].reverse().map(a=><option key={a.run} value={a.run} disabled={a.last<0}>
-          {options.scenarios[a.scenario]} · {a.run.slice(0,8)}</option>)}</select></label>
+        <div className="form-grid"><RunHistory run={run} liveRun={frame.live_run} archives={frame.archives}
+          select={setPosition} label={a => options.scenarios[a.scenario] + ' · ' + a.run.slice(0,8)}/>
         <label>查看分支<select value={arm} onChange={e=>setArm(e.target.value)}>{Object.entries(options.groups)
           .filter(([k])=>availableArms.includes(k)&&(extra||mainArms.includes(k))).map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label></div>
         <div className="cstr-sample-group" aria-busy={!sampleReady}>
@@ -162,13 +166,15 @@ export function ReplayPage() {
               <div key={k}><dt>{k}</dt><dd>{a}</dd></div>)}</dl></>}
         </div>
         <div className="actions cstr-history-tools">{sampleReady
-          ? <span>{frame.following?'实时':'历史'} · #{frame.point?.seq??'—'} · {frame.point?.t.toFixed(1)??'—'} min　{frame.phase_label}　{options.scenarios[frame.scenario]}</span>
+          ? <span>{frame.following?'实时':'历史'} · {frame.point
+              ? '#' + frame.point.seq + ' · ' + frame.point.t.toFixed(1) + ' min　' + frame.phase_label
+              : '首个样本前'}　{options.scenarios[frame.scenario]}</span>
           : <span role="status">{error ? '所选采样暂不可用' : '正在读取所选采样…'}</span>}
           <button className="secondary small" disabled={!sampleReady||frame.point?.start_seq==null} onClick={()=>{
             if(frame.point?.start_seq!=null)setPosition({run:frame.run,at:frame.point.start_seq})
           }}>定位本段首拍</button>
           <button className="secondary small" disabled={!position} onClick={()=>setPosition(null)}>回到实时</button></div>
-        <input type="range" aria-label="查看采样点" min={0} max={lastSample} value={position?.at??lastSample}
+        <input type="range" aria-label="查看采样点" min={0} max={lastSample} value={Math.max(0, at)} disabled={!lastSample}
           onChange={e=>setPosition({run:position?.run??frame.live_run,at:Number(e.target.value)})}/>
         <label className="replay-references"><input type="checkbox" checked={extra} onChange={e=>{
           setExtra(e.target.checked);if(!e.target.checked&&!mainArms.includes(arm))setArm('guard')

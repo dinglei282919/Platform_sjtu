@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { getInstanceByDom, type EChartsOption } from 'echarts'
 import { Chart } from '../PlatformUI'
+import { variableLabel } from './variableLabel'
 
 type Readings = [name: string, value: number][]
 type Selection = { at: number; readings: Readings; left: boolean }
 
-export function SampleChart<T>({ option, height, fill, samples, timeOf, readingsOf, unit = '', epoch = false, digits }: {
+export function SampleChart<T>({ option, height, fill, samples, timeOf, readingsOf, unit = '', epoch = false, digits, mathLabels }: {
   option: EChartsOption; height: number; fill?: boolean
   samples: readonly T[]; timeOf: (row: T) => number; readingsOf: (row: T) => Readings
-  unit?: string; epoch?: boolean; digits?: number
+  unit?: string; epoch?: boolean; digits?: number; mathLabels?: boolean
 }) {
   const host = useRef<HTMLDivElement>(null)
   const guide = useRef<HTMLSpanElement>(null)
@@ -62,8 +63,8 @@ export function SampleChart<T>({ option, height, fill, samples, timeOf, readings
     {selection && <>
       <span ref={guide} aria-hidden="true" className="cstr-sample-guide" style={{top:grid?.top, bottom:grid?.bottom}}/>
       <div role="tooltip" className={'cstr-sample-tooltip' + (selection.left ? ' on-left' : '')} style={{top:grid?.top}}>
-        <strong>{epoch ? '轮次 ' + selection.at : '仿真时间 ' + selection.at.toFixed(1) + ' min'}</strong>
-        <dl>{selection.readings.map(([name, value]) => <div key={name}><dt>{name}</dt>
+        <strong>{epoch ? '轮次 ' + selection.at : '仿真时间 t = ' + selection.at.toFixed(1) + ' min'}</strong>
+        <dl>{selection.readings.map(([name, value]) => <div key={name}><dt>{mathLabels ? variableLabel(name) : name}</dt>
           <dd>{digits === undefined ? Number(value.toPrecision(7)) : value.toFixed(digits)}{unit && ' ' + unit}</dd></div>)}</dl>
       </div>
     </>}

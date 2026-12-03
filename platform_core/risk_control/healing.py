@@ -14,9 +14,9 @@ from .cstr import (FLOW_LIMITS, INLET, INTEGRATION_MIN, NOMINAL, NOMINAL_FLOW, S
 GROUPS = {"normal": "正常 PI", "fault": "退化 PI", "scsc": "退化 PI + SCSC", "ccsc": "退化 PI + CCSC"}
 SCENARIOS = {"catalyst": "轻微催化失活", "htc": "夹套换热衰减"}
 MODES = {"event": "逐采样事件触发", "batch": "10 min 批均值"}
-SIGNALS = {"C": ["釜内浓度", "mol/L"], "T": ["釜内温度", "K"], "Tc": ["夹套出口温度", "K"],
-           "Ci": ["进料浓度", "mol/L"], "Ti": ["进料温度", "K"], "Tci": ["冷却液入口温度", "K"],
-           "Qc": ["冷却液流量", "L/min"]}
+SIGNALS = {"C": ["釜内浓度 C", "mol/L"], "T": ["釜内温度 T", "K"], "Tc": ["夹套出口温度 T_c", "K"],
+           "Ci": ["进料浓度 C_i", "mol/L"], "Ti": ["进料温度 T_i", "K"], "Tci": ["冷却液入口温度 T_ci", "K"],
+           "Qc": ["冷却液流量 Q_c", "L/min"]}
 LOWER = np.array([0.2, 280., 250.])
 UPPER = np.array([2., 420., 410.])
 LIMIT = 0.005 * INLET
@@ -41,14 +41,14 @@ PI_KP, PI_KI = 1., 5.
 # The bounds are the ones used by the platform's numeric editors.
 def _parameter(lo, hi, step, decimals, unit, help_text):
     return dict(min=lo, max=hi, step=step, decimals=decimals,
-                hint=f"可调范围 {lo:,} 至 {hi:,}{unit}。{help_text}")
+                hint=f"可调范围 {lo:,} 至 {hi:,}{unit}。\n{help_text}")
 
 
 COMPENSATION_PARAMETERS = {
     "interval": _parameter(SAMPLE_MIN, 10**12, .1, 1, " min", "逐采样事件触发使用，须为 0.1 min 的整数倍。"),
     "gain": _parameter(-10**9, 10**9, .0005, 8, "", "有符号的入口修正倍率。0 表示不修正入口，实际改变量受限幅约束。"),
     "seed": _parameter(0, 2**31-1, 1, 0, "（整数）", "相同种子可复现正常数据与拟合映射。"),
-    "speed": _parameter(1, 1200, 10, 1, "×", "每周期推进 0.1 仿真分钟。"),
+    "speed": _parameter(1, 1200, 10, 1, "×", "每周期推进 0.1 仿真分钟。自动运行时，倍率越高，两次采样之间的实际时间越短。"),
 }
 
 
@@ -92,8 +92,7 @@ class Config:
         for v in (cfg.scsc_interval, cfg.ccsc_interval):
             if not finite(v) or not SAMPLE_MIN <= v <= COMPENSATION_PARAMETERS["interval"]["max"]:
                 raise ValueError(COMPENSATION_PARAMETERS["interval"]["hint"])
-            fraction = v % 1.
-            if not math.isclose(fraction, round(fraction/SAMPLE_MIN)*SAMPLE_MIN, abs_tol=1e-10, rel_tol=0):
+            if v != round(v, COMPENSATION_PARAMETERS["interval"]["decimals"]):
                 raise ValueError("最小补偿间隔须为 0.1 min 的整数倍")
         gain = COMPENSATION_PARAMETERS["gain"]
         if not all(finite(v) and gain["min"] <= v <= gain["max"] for v in (cfg.scsc_gain, cfg.ccsc_gain)):
@@ -173,6 +172,11 @@ def fit_maps(seed):
     return pearson, mapping, dx, dy, diagnostic
 
 
+def scsc_request(observed, reference, inlet, pearson):
+    error = (observed-reference)/reference
+    return ((error * (1., 1., 0.05)) @ pearson.T) * inlet
+
+
 class Comparison:
     """Prepare one interval from completed measurements. Commit only after it has been recorded."""
     def __init__(self, config, *, fault_seq=round(FAULT_MIN / SAMPLE_MIN)):
@@ -227,7 +231,7 @@ class Comparison:
                 hit = (observed < self.lower_band) | (observed > self.upper_band)
                 if not hit.any() or (not batch and last[i] is not None and k-last[i] < self.gaps[i]):
                     continue
-                raw = (((err/self.references * (1.,1.,0.05)) @ pearson.T) * inlets[i] if i == 2
+                raw = (scsc_request(observed, self.references, inlets[i], pearson) if i == 2
                        else ((((measurements-self.references)/dy) @ cca)*dx).mean(axis=0))
                 requested = self.gains[i]*raw
                 if not np.isfinite(requested).all():
