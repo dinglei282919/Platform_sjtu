@@ -116,6 +116,7 @@ Qt 的 `desktop/risk_control/workspace.py` 和 Web 的 `web_frontend/src/risk-co
 | 模块入口 | `platform_core/risk_control/__init__.py`、`desktop/risk_control/workspace.py`、`web_frontend/src/risk-control/CstrWorkspace.tsx`、`web_backend/app.py` | 菜单名称、可用状态及页面选择 |
 | 数值参数输入 | Web 的 `PlatformUI.tsx`、`ErrorDialog.tsx` 与 Qt 的 `desktop/risk_control/controls.py` | 使用各字段已有的范围与精度，在确认无效输入时弹窗、恢复上次确认值，并将焦点交还原字段 |
 | 对象与会话 | `platform_core/risk_control/cstr.py`、`thermal.py`、`service.py`、`comparison_service.py`、`session_lifecycle.py`、`journal.py` | 有效采样、运行标识、控制权、历史记录。算法状态由各分支持有 |
+| 日志归档与恢复 | `platform_core/risk_control/journal.py`、`run_audit.py`，Web 归档选择器在 `RunHistory.tsx` | 综合与 Replay 复位时，旧轮归档与新轮创建事件在同一 SQLite 事务提交后才关闭旧日志。写入失败后，核对旧轮能继续写盘、相同指令重试只复位一次。首拍前中断的归档可选中、导出并重新打开。回归见 `tests/test_cstr_run_audit.py`、`tests/test_cstr_workspace_layout.py`、`tests/test_comparison_trend.cjs` |
 | HTTP 会话接口 | `web_backend/services/control_http.py`、`comparison.py` | 四个模块共用控制者请求头、错误映射和在线连接。自愈、FDI、重放和综合页共用创建与释放路由。各模块适配器声明自己的指令、回看和导出接口 |
 | 在线仿真操作 | Qt 的 `desktop/risk_control/run_export.py`（`add_record_actions`）、Web 的 `web_frontend/src/risk-control/SimulationLayout.tsx`（`RunActions`） | 七个在线入口的左侧配置区以“结束”“复位”“导出记录”收尾。结束后仍可导出本轮，复位产生新的运行编号。MPC 文件名中的编号应与导出 JSON 的 `run` 一致 |
 | 文件逐拍回看 | 两端共用 `platform_core/risk_control/offline_record.py`。Qt 通过 `desktop/risk_control/record_browser.py` 读取文件，Web 通过 `ExperimentRecordReader.tsx` 和 `web_backend/services/experiment_records.py` 读取 | 自愈效果图由 `platform_core/risk_control/offline_control.py` 的 `RecordedHealingEffect` 从文件内的分支采样和补偿事件恢复。核对退化起点、首次实际补偿和所选拍的浓度或釜温偏差 |
