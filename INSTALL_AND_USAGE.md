@@ -63,7 +63,9 @@ Web 用另一个已激活平台环境的终端启动。
 
 打开 [本机 Web 平台](http://127.0.0.1:8000/)。`-NoBrowser` 可跳过自动打开浏览器。前端改动后用 `-Rebuild` 重新构建，此选项会重启已有的平台后台，应先处理正在运行的任务。可用 `-PythonExe` 指定解释器。开发时另在 `web_frontend` 运行 `npm run dev`，Vite 将 `/api` 请求代理至 8000。
 
-在“风险管控优化决策”菜单中选择单模块即可进入对应在线试验。[深度神经网络优化控制](RISK_CONTROL_MANUAL.md#dnn-mpc) · [多变量过程自愈控制](RISK_CONTROL_MANUAL.md#self-healing) · [FDI](RISK_CONTROL_MANUAL.md#fdi) · [重放](RISK_CONTROL_MANUAL.md#replay)
+“风险管控优化决策”菜单的第一项是综合仿真展示。其余六项直接进入对应的训练或仿真页面。SCSC、CCSC 分别保存本页的工况和运行记录，可同时进行催化失活与夹套换热衰减试验。[风险场景下控制系统智能模型训练算法](RISK_CONTROL_MANUAL.md#training) · [风险场景下智能模型优化控制算法](RISK_CONTROL_MANUAL.md#mpc) · [多变量过程简单相关自愈控制(SCSC)](RISK_CONTROL_MANUAL.md#scsc) · [多变量过程典型相关自愈控制(CCSC)](RISK_CONTROL_MANUAL.md#ccsc) · [FDI](RISK_CONTROL_MANUAL.md#fdi) · [重放](RISK_CONTROL_MANUAL.md#replay)
+
+安装后的首次检查可从优化控制页开始。等釜温曲线出现几个采样点，在左侧配置区底部依次点“结束”和“导出记录”，保存 `cstr-mpc-run-<运行编号>.json`。点“复位”开启新一轮，再点“导入历史记录”选择刚保存的文件，核对回看窗口显示的是上一轮的编号和末拍。桌面和 Web 均可执行这项检查。[逐拍回看步骤](RISK_CONTROL_MANUAL.md#file-review)
 
 ## 6. 使用说明
 
