@@ -229,7 +229,12 @@ class ReplayTests(unittest.TestCase):
                     self.assertEqual(session.frame()["point"]["stop_seq"],118)
                     for _ in range(126):
                         session._tick()
+                    report = session.export(run)
+                    self.assertEqual([row["seq"] for row in report["records"]], list(range(report["seq"] + 1)))
+                    self.assertGreater(len(report["records"]), session.recent.maxlen)
+                    self.assertEqual(report["completed_scores"], session.completed_scores)
                     session.command("reset","archive",run)
+                self.assertEqual(session.export(run), report)
                 self.assertEqual(session.frame(run, 74)["samples"], first["samples"])
                 self.assertEqual(session.frame(run, 75)["metrics"]["guard"]["intervals"], 1)
                 self.assertEqual(session.frame(run, 116)["metrics"], final["metrics"])

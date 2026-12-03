@@ -7,7 +7,7 @@ from .control_http import Owner, call
 
 
 class Command(SessionCommand):
-    kind: Literal["events", "scenario", "pause", "resume", "step", "reset"]
+    kind: Literal["events", "scenario", "pause", "resume", "step", "end", "reset"]
 
 
 def routes(service):
@@ -25,5 +25,9 @@ def routes(service):
     @router.post("/sessions/{identifier}/commands")
     def command(identifier: str, body: Command, owner: Owner = None):
         return dispatch_command(service(), identifier, owner, body)
+
+    @router.get("/sessions/{identifier}/export")
+    def export(identifier: str, run: str | None = None):
+        return call(call(service().session, identifier).export, run)
 
     return router

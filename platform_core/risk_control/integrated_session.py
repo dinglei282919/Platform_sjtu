@@ -1,6 +1,6 @@
 """Shared clock, scenario selection and history for the fixed Stage 3 system."""
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from itertools import combinations, product
 from threading import Condition, Thread
 import time
@@ -9,7 +9,8 @@ from uuid import uuid4
 from .comparison_service import ComparisonService
 from .cstr import SAMPLE_MIN
 from .integrated import IntegratedDisplayLoop
-from .journal import Journal
+from .journal import Journal, JournalReader
+from .run_audit import RunAudit
 from .presentation import tokens
 from .session_lifecycle import lease_action
 
@@ -89,7 +90,7 @@ class IntegratedSession:
         self.id, self.owner = uuid4().hex, uuid4().hex
         self.root, self.lock = root, Condition()
         self.leased, self.closed, self.connections = lease, False, 0
-        self.receipts, self.archives = {}, {}
+        self.audit = RunAudit(root, self.id, SAMPLE_MIN)
         self.last_seen = time.monotonic()
         self._new(config, auto_start)
         self.worker = Thread(target=self._loop, daemon=True, name="cstr-integrated")
@@ -100,13 +101,25 @@ class IntegratedSession:
         journal = Journal(self.root, run)
         if hasattr(self, "log"):
             self.log.close()
-            self.archives[self.run] = (self.config, self.last, self.log)
+            self.audit.archive(self.run, asdict(self.config), self.last, self.status, self.error or self.log.error or "")
         self.config, self.log, self.run = config, journal, run
         self.plan_start, self.plan_offset = 0, 0
         self.engine, self.manual_events, self.error = None, None, ""
         self.recent, self.last, self.due = deque(maxlen=HISTORY), -1, 0.
         self.one_step, self.busy, self.lease_paused = False, False, False
         self.status = "running" if start else "paused"
+        self.plan_key = None
+        self._event("created", status=self.status)
+
+    @property
+    def last_published(self):
+        return self.last
+
+    def _run_record(self, run):
+        if run == self.run:
+            return self.config, self.last, self.log, self.status, self.error
+        config, last, status, error = self.audit.archived(run)
+        return Config.parse(config), last, JournalReader(self.root, run), status, error
 
     def _next_decision(self):
         # A solver step outside the lock has already captured its inputs.
@@ -128,11 +141,13 @@ class IntegratedSession:
                     now = time.monotonic()
                     lease = lease_action(self.leased, self.connections, now - self.last_seen, self.status)
                     if lease == "expire":
+                        self._event("lease_expired")
                         self.closed = True
                         return
                     if lease == "pause":
                         self.status, self.lease_paused = "paused", True
-                    if self.error or (self.engine is not None and not self.one_step and self.status != "running"):
+                        self._event("lease_paused", status=self.status)
+                    if self.status == "ended" or self.error or (self.engine is not None and not self.one_step and self.status != "running"):
                         self.lock.wait(1 if self.leased else None)
                         continue
                     if self.engine is not None and not self.one_step and now < self.due:
@@ -141,6 +156,7 @@ class IntegratedSession:
                     run, engine, events = self.run, self.engine, self._upcoming()
                     manual = self.manual_events is not None
                     scenario, plan_start = self.config.scenario, self.plan_start
+                    plan_key = self.plan_key if engine is not None else None
                     self.busy = True
                     if engine is not None:
                         self.one_step = False
@@ -152,19 +168,23 @@ class IntegratedSession:
                         row = engine.step(set(events))
                     row.update(manual=manual, scenario=scenario, plan_start=plan_start)
                     with self.lock:
-                        if self.closed or self.run != run:
+                        if self.closed or self.run != run or self.status == "ended":
                             continue
                         self.log.append("sample", row)
                         self.engine, self.last = engine, row["seq"]
                         self.recent.append(row)
+                        if plan_key is not None and row["seq"] == plan_start + 1:
+                            self._event("effective", key=plan_key, decision_seq=plan_start,
+                                        first_sample_seq=row["seq"], active=list(events))
                         self.busy = False
                         self.due = now + 0.10
                         self.lock.notify_all()
                 except Exception as exc:
                     with self.lock:
-                        if run == self.run:
+                        if run == self.run and not self.closed and self.status != "ended":
                             self.error = str(exc) or type(exc).__name__
                             self.status, self.busy, self.one_step = "paused", False, False
+                            self._event("failed", reason=self.error, status=self.status)
                             self.lock.notify_all()
         finally:
             self.log.close()
@@ -177,6 +197,7 @@ class IntegratedSession:
             self.last_seen = time.monotonic()
             if self.lease_paused:
                 self.status, self.lease_paused, self.due = "running", False, 0.
+                self._event("lease_resumed", status=self.status)
             self.lock.notify_all()
 
     def owner_disconnected(self):
@@ -185,53 +206,54 @@ class IntegratedSession:
             self.last_seen = time.monotonic()
             self.lock.notify_all()
 
+    def _event(self, event, **details):
+        self.audit.event(self.run, self.last_published, event, **details)
+
     def command(self, kind, key, run, settings=None):
         with self.lock:
-            if self.closed:
-                raise KeyError("会话已释放")
-            if not isinstance(key, str) or not key or len(key) > 128:
-                raise ValueError("需要有效指令标识")
-            signature = (kind, run, settings)
-            if key in self.receipts:
-                original, receipt = self.receipts[key]
-                if original != signature:
-                    raise ValueError("指令标识已用于其他操作")
-                return dict(receipt)
-            if run != self.run:
-                raise ValueError("运行已复位，请刷新")
-            if settings is not None and kind not in ("events", "scenario", "reset"):
-                raise ValueError("此操作不接受参数")
-            if kind == "reset":
-                self._new(Config.parse(settings), self.status == "running")
-            elif self.error:
-                raise ValueError("本次仿真已中断，请复位")
-            elif kind == "events":
-                self.manual_events = selected_events(settings)
-                self.config = Config()
-                self.plan_start, self.plan_offset = self._next_decision(), 0
-            elif kind == "scenario":
-                if not isinstance(settings, dict) or "scenario" not in settings:
-                    raise ValueError("请选择本轮要施加的场景")
-                config = Config.parse(settings)
-                windows = SCENARIOS[config.scenario][1]
-                self.manual_events = None
-                self.config, self.plan_start = config, self._next_decision()
-                self.plan_offset = min((start for _, start, _ in windows), default=0)
-            elif kind == "step" and self.status == "paused" and not self.one_step and not (self.busy and self.engine is not None):
-                self.one_step = True
-            elif kind == "pause":
-                self.status = "paused"
-            elif kind == "resume":
-                self.status, self.one_step, self.due = "running", False, 0.
-            else:
-                raise ValueError("当前状态无法执行此操作")
-            self.last_seen, self.lease_paused = time.monotonic(), False
-            receipt = {"run": self.run, "status": self.status}
-            if kind in ("events", "scenario"):
-                receipt["decision_seq"] = self.plan_start
-            self.receipts[key] = (signature, receipt)
+            reply = self.audit.command(self, kind, key, run, settings)
             self.lock.notify_all()
-            return dict(receipt)
+            return reply
+
+    def _apply_command(self, kind, key, run, settings):
+        if run != self.run:
+            raise ValueError("运行已复位，请刷新")
+        if settings is not None and kind not in ("events", "scenario", "reset"):
+            raise ValueError("此操作不接受参数")
+        if kind == "reset":
+            self._new(Config.parse(settings), self.status != "paused")
+        elif self.status == "ended":
+            raise ValueError("本轮已结束，请复位后再操作")
+        elif kind == "end":
+            self.status, self.busy, self.one_step = "ended", False, False
+        elif self.error:
+            raise ValueError("本次仿真已中断，请复位")
+        elif kind == "events":
+            self.manual_events = selected_events(settings)
+            self.config = Config()
+            self.plan_start, self.plan_offset = self._next_decision(), 0
+        elif kind == "scenario":
+            if not isinstance(settings, dict) or "scenario" not in settings:
+                raise ValueError("请选择本轮要施加的场景")
+            config = Config.parse(settings)
+            windows = SCENARIOS[config.scenario][1]
+            self.manual_events = None
+            self.config, self.plan_start = config, self._next_decision()
+            self.plan_offset = min((start for _, start, _ in windows), default=0)
+        elif kind == "step" and self.status == "paused" and not self.one_step and not (self.busy and self.engine is not None):
+            self.one_step = True
+        elif kind == "pause":
+            self.status = "paused"
+        elif kind == "resume":
+            self.status, self.one_step, self.due = "running", False, 0.
+        else:
+            raise ValueError("当前状态无法执行此操作")
+        self.last_seen, self.lease_paused = time.monotonic(), False
+        receipt = {"key": key, "run": self.run, "status": self.status}
+        if kind in ("events", "scenario"):
+            self.plan_key = key
+            receipt.update(decision_seq=self.plan_start, first_sample_seq=self.plan_start+1)
+        return dict(receipt)
 
     def frame(self, run=None, at=None, owner=None):
         with self.lock:
@@ -241,7 +263,7 @@ class IntegratedSession:
                 self.last_seen = time.monotonic()
             selected = run or self.run
             current = selected == self.run
-            config, last, log = (self.config, self.last, self.log) if current else self.archives[selected]
+            config, last, log, status, error = self._run_record(selected)
             if at is not None and (type(at) is not int or not 0 <= at <= last):
                 raise ValueError("所选采样点超出运行记录")
             end = last if at is None else at
@@ -252,10 +274,9 @@ class IntegratedSession:
                 rows = [r for r in self.recent if start <= r["seq"] <= end]
             barrier = log.barrier() if rows is None and end >= 0 else None
             frame = dict(run=selected, live_run=self.run, scenario=config.scenario, last=last,
-                         live_seq=self.last, live_scenario=self.config.scenario, status=self.status, error=self.error,
-                         manual=self.manual_events is not None, upcoming=list(self._upcoming()) if following else [],
-                         allowed=list(EVENTS), archives=[dict(run=k, scenario=c.scenario, last=n)
-                                                        for k, (c, n, _) in self.archives.items()])
+                         live_seq=self.last, live_scenario=self.config.scenario, status=status, error=error,
+                         manual=self.manual_events is not None, upcoming=list(self._upcoming()) if following and status != "ended" else [],
+                         allowed=list(EVENTS), archives=self.audit.archive_list())
         if rows is None:
             rows = log.samples_between(barrier, start, end) if barrier else []
             for r in rows:
@@ -267,6 +288,18 @@ class IntegratedSession:
                 frame["scenario"] = point.get("scenario", frame["scenario"])
         frame.update(active=list(point["events"]) if point else [], point=point, samples=rows, process=process_view(point))
         return frame
+
+    def export(self, run=None):
+        with self.lock:
+            if self.closed:
+                raise KeyError("会话已释放")
+            selected = run or self.run
+            config, last, log, status, error = self._run_record(selected)
+            report = dict(id=self.id, run=selected, seq=last, module="integrated",
+                          config=asdict(config), sample_min=SAMPLE_MIN, status=status, error=error,
+                          audit_events=self.audit.events(selected))
+            barrier = log.barrier()
+        return log.finish_sample_report(report, barrier)
 
     def close(self):
         with self.lock:

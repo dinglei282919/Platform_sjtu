@@ -11,6 +11,7 @@ from .healing import (BATCH_STEPS, FAULT_PROFILE, GROUPS, LIMIT, LOWER, PI_KI, P
 from .comparison_service import ComparisonService
 from .healing_metrics import EffectHistory, Metrics
 from .journal import Journal
+from .run_audit import RunAudit
 from .session_lifecycle import lease_action
 
 
@@ -22,7 +23,7 @@ class HealingSession:
         self.closed = False
         self.leased, self.connections, self.last_seen = lease, 0, time.monotonic()
         self.lease_paused = False
-        self.commands = {}
+        self.audit = RunAudit(root, self.id, SAMPLE_MIN)
         self._initialize(config, auto_start)
         self.worker = Thread(target=self._loop, daemon=True, name="cstr-self-healing")
         self.worker.start()
@@ -167,31 +168,34 @@ class HealingSession:
                 raise KeyError("会话已释放")
             if not isinstance(key, str) or not 1 <= len(key) <= 128:
                 raise ValueError("需要有效指令标识")
-            if key in self.commands:
-                return self.commands[key]
-            if not self.finalized:
-                self._event("command_received", command=kind, key=key, target_run=run)
-            try:
-                self._apply(kind, run, settings)
-            except (TypeError, ValueError) as exc:
+            request = [run, kind, settings]
+            # A legacy client may ask for a completed reset receipt using only its old run and key.
+            lookup = kind == "reset" and settings is None and run != self.run
+            def reject(reason):
                 if not self.finalized:
-                    self._event("command_rejected", command=kind, key=key, reason=str(exc))
+                    self._event("command_rejected", command=kind, key=key, reason=reason)
+
+            return self.audit.apply_once(key, request, lambda: self._apply_command(kind, key, run, settings),
+                                         reject=reject, allow_reset_lookup=lookup)
+
+    def _apply_command(self, kind, key, run, settings):
+        if not self.finalized:
+            self._event("command_received", command=kind, key=key, target_run=run)
+        self._apply(kind, run, settings)
+        self.lease_paused, self.error = False, ""
+        self.next_due = self.last_tick = None
+        if not self.finalized:
+            try:
+                self._event("command_applied", command=kind, key=key, target_run=run)
+            except (RuntimeError, OSError):
+                if kind == "degrade":
+                    self.engine.fault_seq = None
                 raise
-            self.lease_paused, self.error = False, ""
-            self.next_due = self.last_tick = None
-            if not self.finalized:
-                try:
-                    self._event("command_applied", command=kind, key=key, target_run=run)
-                except (RuntimeError, OSError):
-                    if kind == "degrade":
-                        self.engine.fault_seq = None
-                    raise
-            if self.status == "ended":
-                self._finish_recording()
-            reply = dict(run=self.run, seq=self.engine.seq, t=self.engine.seq*SAMPLE_MIN, status=self.status, key=key)
-            self.commands[key] = reply
-            self.lock.notify_all()
-            return reply
+        if self.status == "ended":
+            self._finish_recording()
+        reply = dict(run=self.run, seq=self.engine.seq, t=self.engine.seq*SAMPLE_MIN, status=self.status, key=key)
+        self.lock.notify_all()
+        return reply
 
     def _apply(self, kind, run, settings):
         if self.run != run:
