@@ -34,6 +34,7 @@ export type ComparisonLine<Row> = {
   color: string
   dashed?: boolean
   reference?: boolean
+  constant?: number
   read: (row: Row) => number | null
 }
 
@@ -45,7 +46,12 @@ type Props<Row> = {
   lines: ComparisonLine<Row>[]
   period: number
   intervals: ReadonlyArray<readonly [start: number, stop: number | null]>
+  marks?: [number, number][]
+  markers?: {at: number; label: string; color: string}[]
   domain?: Range
+  limits?: Range
+  tick?: number
+  digits?: number
   vertical?: Range
   mathLabels?: boolean
 }
@@ -53,7 +59,7 @@ type Props<Row> = {
 const textStyle = { color: '#a9c1d5', fontSize: 11, hideOverlap: true }
 
 export function ComparisonTrend<Row extends { t: number }>({
-  title, unit, note, rows, lines, period, intervals, domain, vertical, mathLabels,
+  title, unit, note, rows, lines, period, intervals, marks, markers, domain, limits, tick, digits, vertical, mathLabels,
 }: Props<Row>) {
   if ((!rows.length && !domain) || !lines.length) return null
   const samples = domain ? rows.filter(row=>row.t>=domain[0]-1e-9 && row.t<=domain[1]+1e-9) : rows
@@ -65,7 +71,7 @@ export function ComparisonTrend<Row extends { t: number }>({
     itemStyle: { color: line.color },
     lineStyle: { color: line.color, type: line.dashed ? 'dashed' : 'solid', width: line.reference ? 1 : 2 },
     z: line.reference ? 1 : 2,
-    data: samples.map(row => {
+    data: line.constant !== undefined && domain ? [[domain[0], line.constant], [domain[1], line.constant]] : samples.map(row => {
       const value = line.read(row)
       if (value !== null && Number.isFinite(value)) {
         low = Math.min(low, value)
@@ -74,8 +80,13 @@ export function ComparisonTrend<Row extends { t: number }>({
       return [row.t, value]
     }),
   }))
+  const visibleMarks = (marks ?? []).filter(([time]) => !domain || (time >= domain[0] && time <= domain[1]))
+  for (const [, value] of visibleMarks) {
+    low = Math.min(low, value)
+    high = Math.max(high, value)
+  }
   // Match the Qt Trend's minimum padding when the process is at steady state.
-  const yRange = vertical ?? (low <= high && high - low < 0.001 ? [low - 0.001, high + 0.001] : undefined)
+  const yRange = vertical ?? limits ?? (low <= high && high - low < 0.001 ? [low - 0.001, high + 0.001] : undefined)
   const visibleBands = intervals
     .filter(([start, stop]) => samples.length && start <= last && (stop === null || stop > first))
     .map(([start, stop]): [{xAxis: number}, {xAxis: number}] => [
@@ -87,8 +98,18 @@ export function ComparisonTrend<Row extends { t: number }>({
       data: visibleBands,
     }
   }
+  if (markers?.length) {
+    series[0].markLine = {silent: true, symbol: 'none', data: markers.map((marker, i) => ({
+      xAxis: marker.at, lineStyle: {color: marker.color, type: 'dashed'},
+      label: {formatter: marker.label, color: marker.color, rotate: 0, position: i === 0 ? 'insideEndTop' : 'insideStartTop'},
+    }))}
+  }
   const option: EChartsOption = {
-    animation: false, color: lines.map(line => line.color), series,
+    animation: false, color: lines.map(line => line.color),
+    series: visibleMarks.length ? [...series, {
+      name: '所选组触发', type: 'scatter', symbolSize: 8, z: 4,
+      itemStyle: {color: '#ff8f79'}, data: visibleMarks,
+    }] : series,
     legend: { top: 1, type: 'scroll', formatter: mathLabels ? variableLegend.formatter : undefined,
       textStyle: {color:'#c9dbe9', fontSize:11, rich: mathLabels ? variableLegend.rich : undefined} },
     grid: trendGrid,
@@ -97,7 +118,8 @@ export function ComparisonTrend<Row extends { t: number }>({
       name: '仿真时间 t (min)', nameLocation: 'middle', nameGap: 26,
       axisLabel: textStyle, nameTextStyle: textStyle, splitLine: { show: false },
     },
-    yAxis: { type: 'value', scale: true, min:yRange?.[0], max:yRange?.[1], axisLabel: textStyle,
+    yAxis: { type: 'value', scale: true, min:yRange?.[0], max:yRange?.[1], interval: vertical ? undefined : tick,
+      axisLabel: digits === undefined ? textStyle : {...textStyle, formatter: (v: number) => v.toFixed(digits)},
       splitLine: { lineStyle: { color: '#30465d' } } },
   }
   function readings(row: Row): [string, number][] {
@@ -113,7 +135,7 @@ export function ComparisonTrend<Row extends { t: number }>({
       纵轴 {Number(vertical[0].toPrecision(7))}–{Number(vertical[1].toPrecision(7))} {unit}</span>}</h3>
     {note && <p className="cstr-data-help">{note}</p>}
     <SampleChart option={option} height={235} samples={samples} timeOf={row => row.t}
-      readingsOf={readings} unit={unit} mathLabels={mathLabels}/>
+      readingsOf={readings} unit={unit} digits={digits} mathLabels={mathLabels}/>
   </section>
 }
 

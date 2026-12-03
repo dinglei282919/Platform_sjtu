@@ -6,19 +6,20 @@ from uuid import uuid4
 
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
-                               QProgressBar, QSizePolicy, QWidget)
+                               QProgressBar, QSizePolicy, QStackedWidget, QWidget)
 
-from platform_core.risk_control import presentation
+from platform_core.risk_control import DNN_CONTROL_TITLE, DNN_TRAINING_TITLE, presentation
 from platform_core.risk_control.cstr import SAMPLE_MIN, TREND_INTERVALS, TREND_MAX_INTERVALS
 from platform_core.risk_control.disturbance import options as disturbance_options
 from platform_core.risk_control.dnn_mpc import dataset
 from platform_core.risk_control.dnn_mpc.mpc import Settings
-from platform_core.risk_control.service import STAGES, TRAIN_DEFAULTS
+from platform_core.risk_control.service import TRAIN_DEFAULTS
 
-from .controls import ControlComboBox, ControlTabWidget
+from .controls import ControlComboBox
 from .layout import FieldGrid, FlowRow, RunningValue, StagePage, StatusStrip, action_button, choice, field, label
 from .process_diagram import ProcessDiagram
 from .trends import Trend
+from .run_export import add_record_actions
 
 STATUS = {"ready": "就绪", "running": "运行中", "paused": "已暂停", "ended": "已结束", "queued": "排队中",
           "succeeded": "已完成", "failed": "失败", "cancelled": "已取消"}
@@ -51,7 +52,7 @@ def describe_number(form, key, box):
         form.add_hint(box, template.format(**bounds))
 
 
-class DnnMpcPage(ControlTabWidget):
+class DnnMpcPage(QStackedWidget):
     def __init__(self, service):
         super().__init__()
         self.setAccessibleName("深度神经网络优化控制工作流程")
@@ -69,14 +70,14 @@ class DnnMpcPage(ControlTabWidget):
         self._training_page()
         self._control_page()
         self.setCurrentIndex(1)
-        self.currentChanged.connect(self._tab_changed)
+        self.currentChanged.connect(self._stage_changed)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(300)
 
     def open_control(self):
         if self.currentIndex() == 1:
-            self._tab_changed()
+            self._stage_changed()
         else:
             self.setCurrentIndex(1)
 
@@ -95,7 +96,8 @@ class DnnMpcPage(ControlTabWidget):
 
     def _training_page(self):
         page = StagePage()
-        self.addTab(page, STAGES[0])
+        page.setAccessibleName(DNN_TRAINING_TITLE)
+        self.addWidget(page)
         left, pane = page.parameters, page.display
         left.addWidget(label("模型训练配置", "heading"))
         self.csv_button = self._button("选择文件", self._choose_csv, "small")
@@ -166,7 +168,8 @@ class DnnMpcPage(ControlTabWidget):
         page = StagePage()
         self.simulation_page = page
         page.add_simulation_bar(lambda kind: self._perform(lambda: self._command(kind)))
-        self.addTab(page, STAGES[1])
+        page.setAccessibleName(DNN_CONTROL_TITLE)
+        self.addWidget(page)
         left, pane = page.parameters, page.display
         left.addWidget(label("工况扰动", "heading"))
         pulse = FieldGrid(left)
@@ -219,8 +222,7 @@ class DnnMpcPage(ControlTabWidget):
             box.editingFinished.connect(self._update_pulse_hint)
         self._update_pulse_hint()
         left.addWidget(label(PARAMETER_HELP["apply"], "guide"))
-        commands = (("model", "应用所选模型"),
-                    ("reset", "应用配置并复位"), ("end", "结束"), ("reference", "更新设定值"))
+        commands = (("model", "应用所选模型"), ("reference", "更新设定值"))
         self.command_buttons = {key: self._button(title, lambda k=key: self._command(k)) for key, title in commands}
         left.addLayout(FlowRow(*self.command_buttons.values()))
 
@@ -242,7 +244,9 @@ class DnnMpcPage(ControlTabWidget):
         self.update_button.hide()
         self.cancel_update.hide()
         left.addLayout(FlowRow(self.update_button, self.cancel_update))
-        left.addWidget(self._button("导出实验记录", self._export, "link"), 0, Qt.AlignLeft)
+        self.command_buttons["end"], self.command_buttons["reset"], self.save = add_record_actions(
+            page, "dnn", lambda kind: self._perform(lambda: self._command(kind)),
+            lambda: self._perform(self._export))
 
         pane.addWidget(label("在线闭环仿真", "heading"))
         self.status_label = StatusStrip()
@@ -407,7 +411,7 @@ class DnnMpcPage(ControlTabWidget):
 
     def _export(self):
         s = self._ensure_session()
-        self._save_json("导出实验记录", "cstr-run.json", s.export)
+        self._save_json("导出记录", f"cstr-mpc-run-{s.run}.json", s.export)
 
     def _save_json(self, title, filename, get_data):
         path, _ = QFileDialog.getSaveFileName(self, title, str(
@@ -415,7 +419,7 @@ class DnnMpcPage(ControlTabWidget):
         if path:
             Path(path).write_text(json.dumps(get_data(), ensure_ascii=False, indent=2), encoding="utf-8")
 
-    def _tab_changed(self):
+    def _stage_changed(self):
         if self.currentIndex() == 1:
             self._perform(self._ensure_session)
             self.refresh()

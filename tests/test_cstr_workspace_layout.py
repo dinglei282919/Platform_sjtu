@@ -3,16 +3,16 @@ import os
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QRadioButton
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QRadioButton
 
 from desktop.risk_control.workspace import RiskWorkspace
-from platform_core.risk_control import NAVIGATION
+from platform_core.risk_control import DNN_CONTROL_TITLE, DNN_TRAINING_TITLE, NAVIGATION
 
 
 class CstrWorkspaceLayoutTests(unittest.TestCase):
@@ -29,8 +29,7 @@ class CstrWorkspaceLayoutTests(unittest.TestCase):
         self.page.timer.stop()
         self.workspace.setAttribute(Qt.WA_DontShowOnScreen)
         self.workspace.resize(1440, 900)
-        self.page.setCurrentIndex(0)
-        self.workspace.pages.setCurrentWidget(self.page)
+        self.workspace.select_page(DNN_TRAINING_TITLE)
         self.workspace.show()
         QTest.qWait(20)
 
@@ -53,6 +52,34 @@ class CstrWorkspaceLayoutTests(unittest.TestCase):
         QTest.qWait(20)
         self.assertEqual(left.y(), right.y())
         self.assertEqual(w.training_grid.columns, 2)
+
+    def test_simulation_pages_end_with_the_same_three_run_actions(self):
+        from desktop.risk_control.fdi_page import FdiTrialPage
+        from desktop.risk_control.healing_page import HealingPage
+        from desktop.risk_control.replay_page import ReplayPage
+
+        pages = [self.page.simulation_page, self.workspace.integrated_page]
+        for page in (HealingPage(None, "scsc"), HealingPage(None, "ccsc"), FdiTrialPage("measurement", None),
+                     FdiTrialPage("execution", None), ReplayPage(None)):
+            self.addCleanup(page.close)
+            pages.append(page)
+        for page in pages:
+            with self.subTest(page=type(page).__name__):
+                panel = page.parameters
+                footer = panel.itemAt(panel.count()-1).layout()
+                self.assertIsInstance(footer, QHBoxLayout)
+                buttons = [footer.itemAt(i).widget() for i in range(footer.count())]
+                self.assertEqual([b.text() for b in buttons], ["结束", "复位", "导出记录"])
+                self.assertTrue(all(b.property("role") == "secondary" for b in buttons))
+                self.assertEqual(panel.itemAt(panel.count()-2).widget().text(), "导入历史记录")
+                for button in buttons:
+                    self.assertEqual(sum(b.text() == button.text() for b in page.findChildren(QPushButton)), 1)
+
+    def test_mpc_export_suggests_filename_for_the_running_experiment(self):
+        session = Mock(run="01abc")
+        with patch.object(self.page, "_ensure_session", return_value=session), patch.object(self.page, "_save_json") as save:
+            self.page._export()
+        save.assert_called_once_with("导出记录", "cstr-mpc-run-01abc.json", session.export)
 
     def test_integrated_event_picker_can_hold_a_legacy_condition_and_inspect_history(self):
         page = self.workspace.integrated_page
@@ -215,6 +242,12 @@ class CstrWorkspaceLayoutTests(unittest.TestCase):
     def test_hidden_training_is_polled_and_cancelled_on_workspace_shutdown(self):
         w = self.page
         w.submit_train.click()
+        with patch.object(w, "_ensure_session"):
+            self.workspace.select_page(DNN_CONTROL_TITLE)
+        self.assertEqual(w.currentWidget().accessibleName(), DNN_CONTROL_TITLE)
+        self.workspace.select_page(DNN_TRAINING_TITLE)
+        self.assertEqual(w.currentWidget().accessibleName(), DNN_TRAINING_TITLE)
+        self.assertEqual(w.training_id, "job")
         self.workspace.select_page(NAVIGATION[0])
         self.assertFalse(w.isVisible())
         w.timer.start(10)

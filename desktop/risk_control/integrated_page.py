@@ -1,20 +1,20 @@
 """Fixed-system CSTR scenario display for the desktop workspace."""
 from html import escape
-import re
 from uuid import uuid4
 
 from PySide6.QtCore import QEvent, QPoint, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QColor, QPen
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QSlider, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QSlider, QToolButton, QVBoxLayout, QWidget
 
 from platform_core.risk_control.cstr import SAMPLE_MIN, TREND_INTERVALS
 from platform_core.risk_control.integrated_session import options
 
 from .comparison_trends import ComparisonTrendWindow
 from .controls import ControlComboBox
+from .run_export import add_record_actions, save_selected_run
 from .layout import FieldGrid, FlowRow, StagePage, action_button, label
 from .process_diagram import ProcessDiagram
-from .trends import Trend
+from .trends import Trend, variable_label
 
 
 # The plant state is published at the interval end. Feedback and flow are
@@ -58,14 +58,6 @@ def trust_traces(samples, time_key, quantity, domain):
             segments[-1].append((t, pair["baseline"][quantity]))
         previous_episode, previous_seq = episode, row["seq"]
     return [segment for segment in segments if segment]
-
-
-def variable_label(text):
-    def script(match):
-        tag = "sub" if match[1] == "_" else "sup"
-        return f"<{tag}>{match[2]}</{tag}>"
-
-    return re.sub(r"([_^])([A-Za-z]+(?:,[A-Za-z]+)*)", script, escape(text))
 
 
 def comparison_table(seq, full_label, alternative, readings):
@@ -112,24 +104,20 @@ class IntegratedPage(StagePage):
         self.message = label("", "guide")
         self.parameters.addWidget(self.schedule)
         self.parameters.addWidget(self.message)
-        self.reset = action_button("从正常工况重新开始", lambda: self.command("reset"))
         self.step = action_button("单步推进", lambda: self.command("step"))
-        self.parameters.addLayout(FlowRow(self.step, self.reset))
-        self.parameters.addWidget(label("重新开始会归档本轮，仿真时间从零开始。", "guide"))
+        self.parameters.addLayout(FlowRow(self.step))
+        self.parameters.addWidget(label("复位会归档本轮，从正常工况和零时刻重新开始。", "guide"))
+        self.end, self.reset, self.save = add_record_actions(self, "integrated", self.command, self.export)
 
         self.display.addWidget(label("夹套式反应釜", "heading"))
-        history = QHBoxLayout()
         self.records = ControlComboBox()
         self.records.addItem("本轮", "")
         record_label = label("运行记录", "fieldLabel")
         record_label.setBuddy(self.records)
         self.records.setAccessibleName("运行记录")
-        history.addWidget(record_label)
-        history.addWidget(self.records, 1)
         self.records.currentIndexChanged.connect(self._select_record)
         self.follow = action_button("回到实时", self.live)
-        history.addWidget(self.follow)
-        self.display.addLayout(history)
+        self.display.addLayout(FlowRow(record_label, self.records, self.follow, grow=self.records))
         self.position = QSlider(Qt.Horizontal)
         self.position.setAccessibleName("查看采样点")
         self.position.sliderPressed.connect(self._begin_pan)
@@ -225,6 +213,12 @@ class IntegratedPage(StagePage):
         self.diagnostics.setVisible(expanded)
         if expanded and self.frame:
             self.draw(self.frame)
+
+    def export(self):
+        data = self.frame
+        if self.session and data:
+            run = self.records.currentData() or data["live_run"]
+            save_selected_run(self, self.session, run, "integrated")
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -470,6 +464,7 @@ class IntegratedPage(StagePage):
         self.simulation_button.setEnabled(not pinned and not data["error"] and status in ("running", "ready", "paused"))
         self.step.setEnabled(not pinned and not data["error"] and status in ("ready", "paused"))
         self.reset.setEnabled(not pinned)
+        self.end.setEnabled(not pinned and status != "ended")
         self.follow.setEnabled(pinned)
         self.edit_help.setText("回到实时后可修改本轮事件。" if pinned else
                                "施加或撤除从下一可更新区间生效，釜温、浓度和流量从当前状态继续变化。")

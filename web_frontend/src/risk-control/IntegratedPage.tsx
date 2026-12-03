@@ -7,7 +7,8 @@ import {
 } from './ComparisonTrend'
 import { CstrProcessDiagram } from './CstrProcessDiagram'
 import { emptyHandle, integratedOwner } from './cstrOwner'
-import { SimulationLayout } from './SimulationLayout'
+import { ExperimentRecordReader } from './ExperimentRecordReader'
+import { RunActions, SimulationLayout } from './SimulationLayout'
 import { variableLabel } from './variableLabel'
 
 type Labels = Record<string, string>
@@ -48,8 +49,48 @@ type Frame = {
   process: {labels: Labels; flow: number} | null
   archives: {run: string; scenario: string; last: number}[]
 }
-type Command = 'pause' | 'resume' | 'step' | 'reset' | 'events'
+type Command = 'pause' | 'resume' | 'step' | 'end' | 'reset' | 'events'
 type View = { frame: Frame; position: SamplePosition | null }
+
+async function downloadRun(run: string, period: number) {
+  const handle = integratedOwner.stored()
+  if (!handle) throw new Error('当前会话已断开，请刷新后重试。')
+  const query = '?run=' + encodeURIComponent(run)
+  const response = await fetch('/api' + integratedOwner.path + '/' + handle.id + '/export' + query)
+  let file: Blob
+  if (response.status === 404) {
+    // Older local services expose the full sample rows through bounded history windows.
+    const read = (suffix: string) => integratedOwner.request<Frame>(handle, query + suffix)
+    let frame = await read('')
+    const last = frame.last
+    const config = {scenario: frame.scenario}
+    const records = new Array(last + 1)
+    let end = last
+    while (end >= 0) {
+      const first = end + 1 - frame.samples.length
+      if (frame.run !== run || first < 0 || first > end ||
+          frame.samples.some((row, i) => row.seq !== first + i)) {
+        throw new Error('所选运行的历史采样不连续，请重新导出。')
+      }
+      for (const row of frame.samples) records[row.seq] = {...row, kind: 'sample'}
+      end = first - 1
+      if (end >= 0) frame = await read('&at=' + end)
+    }
+    file = new Blob([JSON.stringify({id: handle.id, run, seq: last, module: 'integrated',
+      config, sample_min: period, records})], {type: 'application/json'})
+  } else {
+    if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+      throw new Error('读取整轮实验记录失败（HTTP ' + response.status + '）')
+    }
+    file = await response.blob()
+  }
+  const url = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'cstr-integrated-' + run + '.json'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 const eventSections = [
   {title: '扰动', events: ['heat']},
   {title: '攻击', events: ['measurement', 'delivery', 'replay']},
@@ -248,6 +289,7 @@ export function IntegratedPage() {
   const [configError, setConfigError] = useState('')
   const [pollError, setPollError] = useState('')
   const [commandError, setCommandError] = useState('')
+  const [exporting, setExporting] = useState(false)
   const [configAttempt, retryConfig] = useState(0)
   const [revision, reload] = useState(0)
   const [scaleReset, resetScales] = useState(0)
@@ -461,6 +503,7 @@ export function IntegratedPage() {
       : '本服务未提供攻击工况的可信处理对照记录。'
   }
   return <Page title="综合仿真展示" className="cstr-page">
+    <ExperimentRecordReader module="integrated"/>
     {error && <div role="alert" className="error">{error} {configError &&
       <button className="secondary" onClick={() => retryConfig(n => n + 1)}>重试连接</button>}</div>}
     {options && frame ? <div className="cstr-stage">
@@ -502,10 +545,18 @@ export function IntegratedPage() {
         <div className="actions">
           <button type="button" className="secondary" disabled={disableEvents || frame.status === 'running'}
             onClick={() => void command('step')}>单步推进</button>
-          <button type="button" className="secondary" disabled={busy || !liveControls}
-            onClick={() => void command('reset', {scenario: 'nominal'})}>从正常工况重新开始</button>
         </div>
-        <p className="cstr-data-help">重新开始会归档本轮，仿真时间从零开始。</p>
+        <p className="cstr-data-help">复位会归档本轮，并从正常工况的零时刻重新开始。</p>
+        <RunActions disabled={busy || exporting} endDisabled={!liveControls || frame.status === 'ended'}
+          resetDisabled={!liveControls} exportDisabled={!run}
+          onEnd={() => void command('end')} onReset={() => void command('reset', {scenario: 'nominal'})}
+          onExport={async () => {
+            setExporting(true)
+            setCommandError('')
+            try { await downloadRun(run, period) }
+            catch (e) { setCommandError('导出失败：' + String(e)) }
+            finally { setExporting(false) }
+          }}/>
       </>}>
         <h3>夹套式反应釜</h3>
         <div className="cstr-history-tools">

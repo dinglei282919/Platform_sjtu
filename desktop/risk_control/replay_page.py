@@ -10,6 +10,7 @@ from platform_core.risk_control.replay import ARMS, DEMO_CASES, DT
 from platform_core.risk_control.replay_display import (
     CASE_GUIDES, CHARTS, GUIDE, HEAT_CHART, OBSERVATIONS, QUANTITIES, SENSORS, diagram_sample, number)
 from .controls import ControlComboBox
+from .run_export import add_record_actions, save_selected_run
 from .comparison_trends import ComparisonTrendWindow
 from .layout import FieldGrid, FlowRow, RunningValue, StagePage, action_button, choice, field, label
 from .process_diagram import ProcessDiagram
@@ -44,11 +45,10 @@ class ReplayPage(StagePage):
         settings.add_hint(self.speed, f"可输入范围 {self.speed.minimum()} 至 {self.speed.maximum()} 倍（整数），默认 30 倍。\n"
                           "自动运行时，30 倍表示每 1 秒实际时间约推进 30 秒仿真时间。")
         self.running_speed = RunningValue(settings, self.speed)
-        self.reset = action_button("应用配置并复位", lambda: self.command("reset"))
-        self.parameters.addLayout(FlowRow(self.reset))
-        self.parameters.addWidget(label("每轮先生成 0–4.9 min 的正常测温记录，3.0 min 起额外放热。复位会新开一轮。", "guide"))
+        self.parameters.addWidget(label("每轮先生成 0–4.9 min 的正常测温记录，3.0 min 起额外放热。复位会应用所选工况与倍率并新开一轮。", "guide"))
         self.message = label("", "guide")
         self.parameters.addWidget(self.message)
+        self.end, self.reset, self.save = add_record_actions(self, "replay", self.command, self.export)
 
         self.display.addWidget(label("反应釜工艺与测温支路", "heading"))
         inspect = FieldGrid(self.display)
@@ -79,7 +79,7 @@ class ReplayPage(StagePage):
         self.cursor_label = label("", "guide")
         self.follow = action_button("回到实时", self.live)
         self.locate = action_button("定位本段首拍", self.locate_start)
-        self.display.addLayout(FlowRow(self.cursor_label,self.locate,self.follow))
+        self.display.addLayout(FlowRow(self.cursor_label, self.locate, self.follow))
         self.display.addWidget(self.position)
         self.references = QCheckBox("展开参照组")
         self.display.addWidget(self.references)
@@ -115,6 +115,12 @@ class ReplayPage(StagePage):
         self.timer = QTimer(self)
         self.timer.setInterval(350)
         self.timer.timeout.connect(self.refresh)
+
+    def export(self):
+        data = self.snap
+        if self.session and data:
+            run = self.records.currentData() or data["live_run"]
+            save_selected_run(self, self.session, run, "replay")
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -206,11 +212,13 @@ class ReplayPage(StagePage):
     def draw(self, data):
         self.show_simulation_state(data["status"],max(0,data["live_seq"])*DT)
         pinned = self.at is not None or bool(self.records.currentData())
+        ended = data["status"] == "ended"
+        self.end.setEnabled(not pinned and not ended)
         self.follow.setEnabled(pinned)
         self.begin.setText("再次注入测温重放" if data["segment"] else "注入测温重放")
-        self.begin.setEnabled(not pinned and not data["pending"] and not data["error"])
-        self.cancel.setVisible(data["pending"] == "begin" and not pinned)
-        self.finish.setVisible(data["phase"] == "active" and not data["pending"] and not pinned)
+        self.begin.setEnabled(not pinned and not ended and not data["pending"] and not data["error"])
+        self.cancel.setVisible(not pinned and not ended and data["pending"] == "begin")
+        self.finish.setVisible(not pinned and not ended and data["phase"] == "active" and not data["pending"])
         self.phase_label.setText("正在查看历史 · 回到实时后可注入" if pinned else data["phase_label"])
         point = data["point"]
         domain = self.trend_window.update(data["run"], point["seq"] if point else -1, data["last"], not pinned)

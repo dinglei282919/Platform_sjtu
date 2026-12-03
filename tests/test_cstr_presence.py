@@ -59,6 +59,20 @@ class CstrPresenceTests(unittest.TestCase):
             self.assertEqual(new.status, "paused")
         self.assertEqual(new.connections, 0)
 
+    def test_two_healing_leases_release_independently_and_reject_shared_handle(self):
+        scsc, first = self.handle("healing")
+        ccsc, second = self.handle("healing")
+        second["module"] = "healing_ccsc"
+        with self.client.websocket_connect("/api/cstr/presence") as tab:
+            self.assertEqual(self.update(tab, 0, first, second), [])
+            self.assertEqual((scsc.connections, ccsc.connections), (1, 1))
+            self.assertEqual(self.update(tab, 1, second), [])
+            self.assertEqual((scsc.connections, ccsc.connections), (0, 1))
+            duplicate = {**first, "module": "healing_ccsc"}
+            self.assertEqual(self.update(tab, 2, first, duplicate), [{"module": "healing_ccsc", "id": first["id"]}])
+            self.assertEqual((scsc.connections, ccsc.connections), (1, 0))
+        self.assertEqual((scsc.connections, ccsc.connections), (0, 0))
+
     def test_invalid_credentials_and_closed_or_cross_channel_handles(self):
         measurement, handle = self.handle("fdi_measurement")
         replay, replay_handle = self.handle("replay")

@@ -1,21 +1,20 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { CstrLiveTrends, TrendChart, type Point } from './CstrLiveTrends'
-import { SimulationLayout } from './SimulationLayout'
+import { ExperimentRecordReader } from './ExperimentRecordReader'
+import { downloadFromUrl, RunActions, SimulationLayout } from './SimulationLayout'
 import { CstrProcessDiagram } from './CstrProcessDiagram'
 import { pulseControls, pulseDurationHint, speedLimits, type PulseReceipt } from './cstrDisturbance'
-import { FormNumber, Page, SimulationBar, StageSwitch } from '../PlatformUI'
+import { FormNumber, Page, SimulationBar } from '../PlatformUI'
 import parameterHelp from '../../../assets/cstr/parameter-help.json'
 import { api, ApiError, post } from '../api'
 import { useTask } from '../useTask'
 import { useStoredState } from '../taskSession'
 import { dnnOwner, emptyHandle } from './cstrOwner'
 
-export const DNN_TITLE = '深度神经网络优化控制'
-
-const stages = [
-  '风险场景下控制系统智能模型训练算法',
-  '风险场景下智能模型优化控制算法',
-]
+export const DNN_TITLES = {
+  training: '风险场景下控制系统智能模型训练算法',
+  control: '风险场景下智能模型优化控制算法',
+}
 const status: Record<string, string> = {
   ready: '就绪',
   running: '运行中',
@@ -150,9 +149,9 @@ function Device({
     </label>
   )
 }
-export function DnnMpcPage({ visible }: { visible: boolean }) {
-  const [stage, setStage] = useState(1),
-    [cfg, setCfg] = useState<Config | null>(null)
+export function DnnMpcPage({ mode }: { mode: keyof typeof DNN_TITLES | null }) {
+  const visible = mode !== null
+  const [cfg, setCfg] = useState<Config | null>(null)
   const [edits, setEdits] = useState<Partial<Settings>>({})
   const [train, setTrain] = useState<Train | null>(null)
   const [speedPreview, setSpeedPreview] = useState<number | null>(null)
@@ -192,7 +191,7 @@ export function DnnMpcPage({ visible }: { visible: boolean }) {
     visibleSamples.current = { run: v.run, rows }
     setSamples(rows)
   }
-  const live = visible && stage === 1
+  const live = mode === 'control'
   useEffect(() => {
     setSpeedPreview(null)
     setCyclesPreview(null)
@@ -219,7 +218,6 @@ export function DnnMpcPage({ visible }: { visible: boolean }) {
   const training = Boolean(
     trainId && (!task || ['queued', 'running'].includes(task.status)),
   )
-  useEffect(() => { if (visible) setStage(1) }, [visible])
   const trainedModel = task?.status === 'succeeded' ? task.result?.model : undefined
   const [configError, setConfigError] = useState('')
   const [configAttempt, setConfigAttempt] = useState(0)
@@ -237,13 +235,6 @@ export function DnnMpcPage({ visible }: { visible: boolean }) {
     })
     return () => { current = false }
   }, [visible, configAttempt, trainedModel])
-  useEffect(() => {
-    if (!visible || !cfg) return
-    let active = true
-    void ensureHandle().catch(e => { if (active) setMessage(String(e)) })
-    return () => { active = false }
-  }, [visible, Boolean(cfg)])
-
   useEffect(() => {
     if (!live || !cfg) return
     let alive = true,
@@ -359,8 +350,6 @@ export function DnnMpcPage({ visible }: { visible: boolean }) {
   }
   const cmdLabels: Record<string, string> = {
     model: '应用所选模型',
-    reset: '应用配置并复位',
-    end: '结束',
     reference: '更新设定值',
   }
   const marked = snap?.events
@@ -381,13 +370,13 @@ export function DnnMpcPage({ visible }: { visible: boolean }) {
     failed: '求解暂停',
     update_rejected: '候选未通过',
   }
-  const error = message || (stage === 0 ? trainingError : '')
-  if (!visible) return null
+  const error = message || (mode === 'training' ? trainingError : '')
+  if (!mode) return null
 
   return (
-    <Page title={DNN_TITLE} className="cstr-page">
-      <StageSwitch id="cstr-stage" label="深度神经网络优化控制工作流程" tabs={stages} selected={stage} select={setStage}/>
-      <section id="cstr-stage-panel" role="tabpanel" aria-labelledby={`cstr-stage-${stage}`} className="cstr-stage">
+    <Page title={DNN_TITLES[mode]} className="cstr-page">
+      <section className="cstr-stage">
+        {live && <ExperimentRecordReader module="dnn"/>}
         {live && cfg && <SimulationBar state={state} time={snap?.latest.t} busy={busy || !snap}
           command={kind=>void action(()=>command(kind))}/>}
         {configError && <div role="alert" className="error">
@@ -400,7 +389,7 @@ export function DnnMpcPage({ visible }: { visible: boolean }) {
         {cfg &&
           settings &&
           train &&
-          (stage === 0 ? (
+          (mode === 'training' ? (
             <SimulationLayout controls={<>
                 <h3>模型训练配置</h3>
                 <label>外部训练数据（CSV，可选）
@@ -615,14 +604,10 @@ export function DnnMpcPage({ visible }: { visible: boolean }) {
                       })}>取消本轮更新</button>}
                   </div>
                 </section>}
-                {snap && (
-                  <a
-                    href={'/api/cstr/sessions/' + snap.id + '/export'}
-                    download
-                  >
-                    导出实验记录
-                  </a>
-                )}
+                <RunActions disabled={busy || !snap} endDisabled={!allowed[state]?.includes('end')}
+                  onEnd={() => void action(() => command('end'))}
+                  onReset={() => void action(() => command('reset'))}
+                  onExport={() => {if (snap) downloadFromUrl('/api/cstr/sessions/' + snap.id + '/export')}}/>
               </>}>
                 <h3>在线闭环仿真</h3>
                 <header className="module-status-bar cstr-status">

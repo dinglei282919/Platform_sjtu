@@ -1,6 +1,8 @@
 """Qt trend charts shared by the CSTR control pages."""
 import math
+import re
 from bisect import bisect_left
+from html import escape
 from operator import itemgetter
 
 from PySide6.QtCharts import QChart, QChartView, QLineSeries, QValueAxis
@@ -9,6 +11,14 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen, Q
 from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy
 
 from .layout import label
+
+
+def variable_label(text):
+    def script(match):
+        tag = "sub" if match[1] == "_" else "sup"
+        return f"<{tag}>{match[2]}</{tag}>"
+
+    return re.sub(r"([_^])([A-Za-z]+(?:,[A-Za-z]+)*)", script, escape(text))
 
 
 class Trend(QChartView):
@@ -363,3 +373,42 @@ class Trend(QChartView):
             self._apply_y_range()
         else:
             self.axes[1].setRange(*self.auto_y_range)
+
+
+class MarkedTrend(Trend):
+    """Use the same event marks and deviation scale for live and recorded effects."""
+
+    def set_effect_axes(self, domain, limits, tick, digits):
+        left, right = domain
+        self.lines[0].replace([QPointF(left, 0.), QPointF(right, 0.)])
+        self.lines[0].setPointsVisible(False)
+        self.axes[0].setRange(left, right)
+        self.auto_y_range = tuple(limits)
+        self.sample_digits = digits
+        self.axes[1].setLabelFormat(f"%.{digits-1}f")
+        self.axes[1].setTickCount(1 + round((limits[1] - limits[0]) / tick))
+        self.axes[1].setRange(*(self.manual_y_range or limits))
+        self.viewport().update()
+
+    def drawForeground(self, painter, rect):
+        super().drawForeground(painter, rect)
+        if not getattr(self, "milestones", None):
+            return
+        area = self.chart().mapRectToScene(self.chart().plotArea())
+        left, right = self.axes[0].min(), self.axes[0].max()
+        if right <= left or area.isEmpty():
+            return
+        painter.save()
+        painter.setClipRect(area, Qt.IntersectClip)
+        for i, (at, title, color) in enumerate(self.milestones):
+            if at is None or not left <= at <= right:
+                continue
+            x = area.left() + (at-left)*area.width()/(right-left)
+            painter.setPen(QPen(QColor(color), 1.5, Qt.DashLine))
+            painter.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
+            width = painter.fontMetrics().horizontalAdvance(title) + 8
+            y = (area.top()+2, area.bottom()-22, area.center().y()-10)[min(i, 2)]
+            box = QRectF(min(x+3, area.right()-width), y, width, 20)
+            painter.fillRect(box, QColor("#10253f"))
+            painter.drawText(box, Qt.AlignCenter, title)
+        painter.restore()

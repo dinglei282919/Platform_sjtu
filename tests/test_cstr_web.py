@@ -37,7 +37,18 @@ class CstrWebTests(unittest.TestCase):
                 client = TestClient(app)
                 try:
                     config = client.get("/api/cstr/config").json()
-                    self.assertEqual(config["navigation"][0], "综合仿真展示")
+                    expected = [
+                        ("risk-overview", "综合仿真展示"),
+                        ("dnn-training", "风险场景下控制系统智能模型训练算法"),
+                        ("dnn-mpc", "风险场景下智能模型优化控制算法"),
+                        ("self-healing-scsc", "多变量过程简单相关自愈控制(SCSC)"),
+                        ("self-healing-ccsc", "多变量过程典型相关自愈控制(CCSC)"),
+                        ("fdi", "虚假数据注入下的自适应控制"), ("replay", "重放攻击下的自适应控制"),
+                    ]
+                    self.assertEqual(config["navigation"], [title for _, title in expected])
+                    available = client.get("/api/modules").json()
+                    start = next(i for i, item in enumerate(available) if item["id"] == "risk-overview")
+                    self.assertEqual([(item["id"], item["name"]) for item in available[start:]], expected)
                     self.assertEqual(len(config["stages"]), 2)
                     created = client.post("/api/cstr/sessions", json={}).json()
                     url = "/api/cstr/sessions/"+created["id"]
@@ -107,7 +118,10 @@ class CstrWebTests(unittest.TestCase):
                         url+"/commands", json={**cmd, "key": "bad", "value": 500}, headers=owner).status_code, 400)
                     self.assertGreaterEqual(client.post(url+"/updates", json={},
                                             headers=owner).status_code, 400)
-                    self.assertEqual(client.get(url+"/export").json()["run"], created["run"])
+                    exported = client.get(url+"/export")
+                    self.assertEqual(exported.json()["run"], created["run"])
+                    filename = f"cstr-mpc-run-{created['run']}.json"
+                    self.assertEqual(exported.headers["content-disposition"], f'attachment; filename="{filename}"')
                     self.assertEqual(client.delete(url, headers=owner).status_code, 200)
                     self.assertEqual(client.get(url).status_code, 404)
                 finally:

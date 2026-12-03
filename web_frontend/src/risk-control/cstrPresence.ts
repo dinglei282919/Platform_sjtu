@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
 import { api } from '../api'
-import { dnnOwner, emptyHandle, fdiOwners, healingOwner, integratedOwner, replayOwner } from './cstrOwner'
+import { dnnOwner, emptyHandle, fdiOwners, healingOwners, integratedOwner, replayOwner } from './cstrOwner'
 
 const owners = {
-  dnn: dnnOwner, healing: healingOwner, integrated: integratedOwner,
+  dnn: dnnOwner, healing: healingOwners.scsc, healing_ccsc: healingOwners.ccsc, integrated: integratedOwner,
   fdi_measurement: fdiOwners.measurement, fdi_execution: fdiOwners.execution, replay: replayOwner,
 }
 type Module = keyof typeof owners
@@ -59,6 +59,7 @@ export function useCstrPresence() {
     let pending = false
     let timer: number | undefined
     let socket: WebSocket | undefined
+    let olderSocketProtocol = false
     let anchor: Lease | undefined
     let revision = 0
     let sent: Lease[] = []
@@ -82,7 +83,7 @@ export function useCstrPresence() {
       try {
         const health = await api<{cstr_presence?: string}>('/health', {signal: stop.signal})
         if (stopped || !leases().length) return
-        if (health.cstr_presence === 'multiplex-v1') {
+        if (health.cstr_presence === 'multiplex-v1' && !olderSocketProtocol) {
           const url = new URL('/api/cstr/presence', window.location.href)
           url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
           const ws = new WebSocket(url.href)
@@ -98,7 +99,13 @@ export function useCstrPresence() {
               if (lease) forget(lease)
             }
           }
-          ws.onclose = () => { if (socket === ws) { socket = undefined; retry() } }
+          ws.onclose = event => {
+            if (socket !== ws) return
+            socket = undefined
+            // Older multiplex servers reject the second healing slot. Keep both owners alive via HTTP.
+            if (event?.code === 1008 && sent.some(lease => lease.module === 'healing_ccsc')) olderSocketProtocol = true
+            retry()
+          }
         } else {
           const first = leases()[0]
           anchor = first

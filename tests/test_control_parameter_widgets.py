@@ -2,8 +2,11 @@
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import unittest
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic, sleep
+from unittest.mock import patch
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
@@ -179,7 +182,8 @@ class ControlParameterWidgetTests(unittest.TestCase):
 
     def test_warning_on_each_running_control_page(self):
         from desktop.risk_control.workspace import RiskWorkspace
-        from platform_core.risk_control import NAVIGATION
+        from platform_core.risk_control import (CCSC_TITLE, DNN_CONTROL_TITLE, DNN_TRAINING_TITLE,
+                                                FDI_TITLE, NAVIGATION, REPLAY_TITLE, SCSC_TITLE)
         from platform_core.risk_control.service import ControlService
         from platform_core.task_manager import TaskManager
 
@@ -190,16 +194,25 @@ class ControlParameterWidgetTests(unittest.TestCase):
             workspace.resize(1100, 760)
             workspace.show()
             try:
-                for module, side in ((1, 0), (2, 0), (3, 0), (3, 1), (4, 0)):
+                for module, side in ((DNN_CONTROL_TITLE, 0), (SCSC_TITLE, 0), (CCSC_TITLE, 0),
+                                     (FDI_TITLE, 0), (FDI_TITLE, 1), (REPLAY_TITLE, 0)):
                     with self.subTest(module=module, side=side):
-                        workspace.select_page(NAVIGATION[module])
-                        if module == 1:
+                        workspace.select_page(module)
+                        if module == DNN_CONTROL_TITLE:
                             page = workspace.dnn_mpc_page
                             box = page.controls["reference"]
-                        elif module == 2:
-                            page = workspace.healing_page
+                        elif module in (SCSC_TITLE, CCSC_TITLE):
+                            page = workspace.pages.currentWidget()
+                            method = "scsc" if module == SCSC_TITLE else "ccsc"
+                            other = "ccsc" if method == "scsc" else "scsc"
+                            self.assertEqual(page.method, method)
+                            self.assertEqual(page.group.currentData(), method)
+                            self.assertEqual([page.group.itemData(i) for i in range(page.group.count())],
+                                             ["normal", "fault", method])
+                            self.assertTrue(page.fields[method+"_interval"].isVisible())
+                            self.assertFalse(page.fields[other+"_gain"].isVisible())
                             box = page.fields["speed"]
-                        elif module == 3:
+                        elif module == FDI_TITLE:
                             workspace.fdi_page.setCurrentIndex(side)
                             page = workspace.fdi_page.widget(side)
                             box = page.speed
@@ -224,13 +237,13 @@ class ControlParameterWidgetTests(unittest.TestCase):
                         self.assertEqual(page.session.run, run)
                 page = workspace.dnn_mpc_page
                 first_run = page.session.run
-                workspace.select_page(NAVIGATION[1])
+                workspace.select_page(DNN_CONTROL_TITLE)
                 self.assertIs(workspace.pages.currentWidget(), page)
                 self.assertEqual(page.currentIndex(), 1)
                 self.assertEqual(page.session.run, first_run)
-                page.setCurrentIndex(0)
+                workspace.select_page(DNN_TRAINING_TITLE)
                 workspace.select_page(NAVIGATION[0])
-                workspace.select_page(NAVIGATION[1])
+                workspace.select_page(DNN_CONTROL_TITLE)
                 self.assertEqual(page.currentIndex(), 1)
                 self.assertEqual(page.session.run, first_run)
                 page.command_buttons["reset"].click()
@@ -239,6 +252,97 @@ class ControlParameterWidgetTests(unittest.TestCase):
                 workspace.shutdown()
                 workspace.close()
                 tasks.shutdown()
+
+    def test_healing_pages_keep_independent_scenarios_runs_and_commands(self):
+        from desktop.risk_control.workspace import RiskWorkspace
+        from platform_core.risk_control import SCSC_TITLE, CCSC_TITLE
+        from platform_core.risk_control.service import ControlService
+        from platform_core.task_manager import TaskManager
+
+        def wait_three_samples(session):
+            target = session.snapshot()["seq"] + 3
+            deadline = monotonic() + 60
+            while session.snapshot()["seq"] < target and monotonic() < deadline:
+                self.app.processEvents()
+                sleep(.02)
+            snap = session.snapshot()
+            self.assertGreaterEqual(snap["seq"], target, (snap["status"], snap["error"]))
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            tasks = TaskManager(root / "tasks")
+            workspace = RiskWorkspace(ControlService(tasks, root / "cstr"))
+            workspace.show()
+            try:
+                self.assertFalse(workspace.healing_pages)
+                workspace.select_page(SCSC_TITLE)
+                scsc = workspace.pages.currentWidget()
+                self.assertEqual(set(workspace.healing_pages), {"scsc"})
+                scsc.degrade.click()
+                wait_three_samples(scsc.session)
+                scsc.simulation_button.click()
+                self.assertEqual(scsc.session.status, "paused")
+                scsc_report = scsc.session.export()
+                scsc.fields["scsc_interval"].setValue(3.5)
+
+                workspace.select_page(CCSC_TITLE)
+                ccsc = workspace.pages.currentWidget()
+                self.assertIsNot(ccsc.session, scsc.session)
+                self.assertIsNot(ccsc.session.engine, scsc.session.engine)
+                self.assertIsNone(ccsc.session.export()["fault_min"])
+                ccsc.scenario.setCurrentIndex(ccsc.scenario.findData("htc"))
+                ccsc.buttons["reset"].click()
+                ccsc.degrade.click()
+                ccsc_run = ccsc.session.run
+                self.assertNotEqual(ccsc_run, scsc_report["run"])
+
+                workspace.select_page(SCSC_TITLE)
+                self.assertIs(workspace.pages.currentWidget(), scsc)
+                self.assertEqual(scsc.settings()["scsc_interval"], 3.5)
+                self.assertFalse(ccsc.timer.isActive())
+                wait_three_samples(ccsc.session)
+                self.assertEqual(scsc.session.export(), scsc_report)
+
+                for page, title, scenario, factor in (
+                    (scsc, SCSC_TITLE, "catalyst", "a"),
+                    (ccsc, CCSC_TITLE, "htc", "b"),
+                ):
+                    workspace.select_page(title)
+                    path = root / f"{page.method}.json"
+                    with patch("desktop.risk_control.healing_page.QFileDialog.getSaveFileName",
+                               return_value=(str(path), "")) as select_file:
+                        page.buttons["export"].click()
+                    self.assertIn(page.method, select_file.call_args.args[2])
+                    report = json.loads(path.read_text(encoding="utf-8"))
+                    self.assertEqual(report["session"], page.session.id)
+                    self.assertEqual(report["run"], page.session.run)
+                    self.assertEqual(report["config"]["scenario"], scenario)
+                    self.assertEqual(report["fault"]["factor"], factor)
+                    self.assertIsNotNone(report["fault_min"])
+                    samples = [record for record in report["records"] if record["kind"] == "sample"]
+                    group = samples[-1]["groups"][page.method]
+                    self.assertLess(group[factor], 1.)
+                    self.assertEqual(group["b" if factor == "a" else "a"], 1.)
+
+                workspace.select_page(SCSC_TITLE)
+                scsc.buttons["reset"].click()
+                scsc.buttons["end"].click()
+                self.assertNotEqual(scsc.session.run, scsc_report["run"])
+                self.assertEqual(scsc.session.status, "ended")
+                self.assertIsNone(scsc.session.export()["fault_min"])
+                workspace.select_page(CCSC_TITLE)
+                self.assertIs(workspace.pages.currentWidget(), ccsc)
+                self.assertEqual(ccsc.session.run, ccsc_run)
+                self.assertEqual(ccsc.session.status, "running")
+                self.assertEqual(ccsc.scenario.currentData(), "htc")
+                self.assertIsNotNone(ccsc.session.export()["fault_min"])
+            finally:
+                workspace.shutdown()
+                workspace.close()
+                tasks.shutdown()
+            for page in workspace.healing_pages.values():
+                self.assertFalse(page.session.worker.is_alive())
+                self.assertFalse(page.timer.isActive())
 
 
 if __name__ == "__main__":

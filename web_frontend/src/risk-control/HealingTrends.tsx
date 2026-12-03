@@ -8,7 +8,7 @@ import { healingColors as colors, inputs, outputs, type Group, type Method, type
 const span = 600
 const symbols: Record<Signal, string> = {C:'C', T:'T', Tc:'T_c', Ci:'C_i', Ti:'T_i', Tci:'T_ci', Qc:'Q_c'}
 
-export function HealingEffect({snap, method, select}: {snap: Snapshot; method: Method; select:(value:Method)=>void}) {
+export function HealingEffect({snap, method}: {snap: Snapshot; method: Method}) {
   const display = snap.view.effect
   const selected = display.methods[method]
   const delta = 'Δ' + snap.effect.signal
@@ -46,11 +46,7 @@ export function HealingEffect({snap, method, select}: {snap: Snapshot; method: M
     }
   }, [display, method, selected, snap.effect, snap.fault_min, reference, pi, corrected])
   return <section className="healing-effect" aria-label="自愈效果对照">
-    <div className="healing-effect-header"><h3>自愈效果对照</h3>
-      <label>对照的自愈方法<select aria-label="对照的自愈方法" value={method}
-        onChange={e=>select(e.target.value as Method)}>
-        <option value="scsc">简单相关自愈（SCSC）</option><option value="ccsc">典型相关自愈（CCSC）</option>
-      </select></label></div>
+    <h3>{method.toUpperCase()} 自愈效果对照</h3>
     <p className="cstr-data-help">{display.phase} {selected.step}</p>
     <h4>{display.title}</h4>
     <SampleChart key={snap.run+method} option={option} height={245} samples={snap.effect.points} timeOf={p=>p[0]}

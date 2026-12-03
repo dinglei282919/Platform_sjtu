@@ -301,15 +301,15 @@ class MainWindow(QMainWindow):
         metrics = QFontMetrics(font)
         max_text_width = max((metrics.horizontalAdvance(name) for name in items), default=0)
 
-        selected = (self._risk_workspace.pages.currentIndex()
-                    if nav_title == "风险管控优化决策" and self._risk_workspace is not None else 0)
-        for i, name in enumerate(items):
+        selected = (self._risk_workspace.current_page
+                    if nav_title == "风险管控优化决策" and self._risk_workspace is not None else items[0])
+        for name in items:
             btn = QPushButton(name)
             btn.setObjectName("dropItem")
             btn.setCursor(Qt.PointingHandCursor)
             btn.setFixedHeight(item_height)
             btn.setFont(font)
-            if i == selected:
+            if name == selected:
                 btn.setProperty("active", True)
             btn.clicked.connect(lambda _checked=False, t=nav_title, n=name: self._on_submodule_clicked(t, n))
             self._dropdown_layout.addWidget(btn)

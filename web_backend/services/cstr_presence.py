@@ -7,14 +7,14 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class Subscription(BaseModel):
-    module: Literal["dnn", "integrated", "healing", "fdi_measurement", "fdi_execution", "replay"]
+    module: Literal["dnn", "integrated", "healing", "healing_ccsc", "fdi_measurement", "fdi_execution", "replay"]
     id: str = Field(min_length=1, max_length=128)
     owner: str = Field(min_length=1, max_length=128, repr=False)
 
 
 class Subscriptions(BaseModel):
     revision: int = Field(ge=0, strict=True)
-    sessions: list[Subscription] = Field(max_length=6)
+    sessions: list[Subscription] = Field(max_length=7)
 
     @model_validator(mode="after")
     def unique_modules(self):
@@ -39,6 +39,8 @@ class TabLeases:
             except (KeyError, PermissionError):
                 session = None
             if session is not None and item.module.startswith("fdi_") and item.module != "fdi_" + session.config.side:
+                session = None
+            if session is not None and any(self.held[module] is session for module in wanted):
                 session = None
             if session is not None and self.held.get(item.module) is not session:
                 try:

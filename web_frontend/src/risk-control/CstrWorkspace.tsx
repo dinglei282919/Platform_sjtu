@@ -1,8 +1,8 @@
 import { Component, type ReactNode } from 'react'
 import { Page } from '../PlatformUI'
 export { useCstrPresence } from './cstrPresence'
-import { DNN_TITLE, DnnMpcPage } from './DnnMpcPage'
-import { HEALING_TITLE, HealingPage } from './HealingPage'
+import { DNN_TITLES, DnnMpcPage } from './DnnMpcPage'
+import { HEALING_TITLES, HealingPage } from './HealingPage'
 import { FDI_TITLE, FdiPage } from './FdiPage'
 import { REPLAY_TITLE, ReplayPage } from './ReplayPage'
 import { IntegratedPage } from './IntegratedPage'
@@ -10,14 +10,18 @@ import './risk-control.css'
 
 export type RiskId =
   | 'risk-overview'
+  | 'dnn-training'
   | 'dnn-mpc'
   | 'fdi'
   | 'replay'
-  | 'self-healing'
+  | 'self-healing-scsc'
+  | 'self-healing-ccsc'
 export const riskEntries: { id: RiskId; name: string }[] = [
   { id: 'risk-overview', name: '综合仿真展示' },
-  { id: 'dnn-mpc', name: DNN_TITLE },
-  { id: 'self-healing', name: HEALING_TITLE },
+  { id: 'dnn-training', name: DNN_TITLES.training },
+  { id: 'dnn-mpc', name: DNN_TITLES.control },
+  { id: 'self-healing-scsc', name: HEALING_TITLES.scsc },
+  { id: 'self-healing-ccsc', name: HEALING_TITLES.ccsc },
   { id: 'fdi', name: FDI_TITLE },
   { id: 'replay', name: REPLAY_TITLE },
 ]
@@ -45,9 +49,9 @@ class CstrPageBoundary extends Component<{ active: RiskId; children: ReactNode }
 
 export function CstrWorkspace({ active }: { active: RiskId }) {
   return <CstrPageBoundary active={active}>
-    {/* Keep drafts and the training task when switching between control modules. */}
-    <DnnMpcPage visible={active === 'dnn-mpc'} />
-    {active === 'self-healing' && <HealingPage />}
+    <DnnMpcPage mode={active === 'dnn-training' ? 'training' : active === 'dnn-mpc' ? 'control' : null} />
+    <HealingPage method="scsc" visible={active === 'self-healing-scsc'} />
+    <HealingPage method="ccsc" visible={active === 'self-healing-ccsc'} />
     {active === 'fdi' && <FdiPage />}
     {active === 'replay' && <ReplayPage />}
     {active === 'risk-overview' && <IntegratedPage />}

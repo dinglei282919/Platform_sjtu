@@ -19,6 +19,7 @@ from .comparison_trends import ComparisonTrendWindow
 from .layout import FieldGrid, FlowRow, RunningValue, StagePage, StatusStrip, action_button, choice, field, label
 from .process_diagram import ProcessDiagram
 from .trends import Trend
+from .run_export import add_record_actions
 
 
 class FdiTrialPage(StagePage):
@@ -53,15 +54,13 @@ class FdiTrialPage(StagePage):
         settings.add_hint(self.speed, "可输入范围 1 至 1200 倍，最多 1 位小数。\n设置目标推进速度。60 倍时，每秒现实时间对应 1 分钟仿真时间。")
         self.running_seed = RunningValue(settings, self.seed)
         self.running_speed = RunningValue(settings, self.speed)
-        self.apply = self.button("应用配置并复位", lambda: self.command("reset"))
-        self.parameters.addWidget(self.apply)
         self.phase = label("", "guide")
         self.parameters.addWidget(self.phase)
-        self.end = self.button("结束试验", lambda: self.command("end"))
-        self.save = self.button("导出所选记录", self.export)
-        self.parameters.addLayout(FlowRow(self.end, self.save))
         self.message = label("", "guide")
         self.parameters.addWidget(self.message)
+        self.end, self.apply, self.save = add_record_actions(
+            self, f"fdi_{side}", lambda kind: self.perform(lambda: self.command(kind)),
+            lambda: self.perform(self.export))
 
         self.display.addWidget(label("闭环对照", "heading"))
         self.status = StatusStrip()
@@ -183,7 +182,7 @@ class FdiTrialPage(StagePage):
         data = self.historical or self.snap
         if not data:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "导出所选记录", f"cstr-fdi-{self.side}-{data['run']}.json", "JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, "导出记录", f"cstr-fdi-{self.side}-{data['run']}.json", "JSON (*.json)")
         if path:
             report = self.session.export(data["run"])
             Path(path).write_text(json.dumps(report, ensure_ascii=False, allow_nan=False), encoding="utf-8")
@@ -268,7 +267,7 @@ class FdiTrialPage(StagePage):
         self.finish.setText("取消待注入样本" if pending == "begin" else "结束本次注入")
         self.finish.setEnabled(live and not ended and (pending == "begin" or bool(row and row["phase"] == "active" and not pending)))
         self.end.setEnabled(not ended)
-        self.phase.setText(self.snap["error"] or ("应用配置并复位可从验收工况切换到演示样本。" if needs_reset else
+        self.phase.setText(self.snap["error"] or ("点击“复位”可切换到演示样本。" if needs_reset else
                            f"每次注入单独评测，恢复观察最长 {RECOVERY_STEPS*DT:g} 仿真分钟。"))
         if not row:
             preview = nominal_preview(self.side, self.scenario.currentData())

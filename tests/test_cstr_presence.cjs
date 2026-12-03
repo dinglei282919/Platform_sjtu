@@ -25,7 +25,7 @@ function setup(modern) {
     return {path: '/cstr/'+name, event: name, stored: () => handle.id ? handle : null,
       save(next) { handle = next; window.dispatchEvent(new Event(name)) }}
   }
-  const controls = {dnnOwner: store('d'), integratedOwner: store('i'), healingOwner: store('h'),
+  const controls = {dnnOwner: store('d'), integratedOwner: store('i'), healingOwners: {scsc: store('h'), ccsc: store('c')},
     replayOwner: store('r'), fdiOwners: {measurement: store('m'), execution: store('e')},
     emptyHandle: {id: '', owner: ''}}
   class WebSocket {
@@ -63,23 +63,54 @@ function setup(modern) {
   return {controls, sockets, connections, lasting, timers, stop: () => cleanup()}
 }
 
-test('all six stored sessions use one socket; changing a handle rejects its obsolete reply', async () => {
+test('a legacy healing run reopens only in SCSC and CCSC has one independent creation', async () => {
+  const source = fs.readFileSync(path.join(path.dirname(input), 'cstrOwner.ts'), 'utf8')
+  const {outputText} = ts.transpileModule(source, {compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+  }})
+  const old = {id: 'previous', owner: 'owner-1'}
+  const data = new Map([['cstr-healing-owner', old]])
+  let created = 0
+  const imports = {
+    '../taskSession': {readSession: (key, fallback) => data.get(key) ?? fallback,
+      writeSession: (key, value) => data.set(key, value)},
+    '../api': {post: async () => ({id: 'run-' + ++created, owner: 'owner-2'})},
+  }
+  function reopen() {
+    const exports = {}
+    vm.runInNewContext(outputText, {exports, require: k => imports[k], window: new EventTarget(), Event})
+    return exports.healingOwners
+  }
+  const owners = reopen()
+  assert.equal(owners.ccsc.stored(), null)
+  assert.equal(await owners.scsc.ensure(), old)
+  const [first, duplicate] = await Promise.all([owners.ccsc.ensure(), owners.ccsc.ensure()])
+  assert.equal(first.id, duplicate.id)
+  assert.notEqual(first.id, old.id)
+  const refreshed = reopen()
+  assert.equal((await refreshed.ccsc.ensure()).id, first.id)
+  assert.equal((await refreshed.scsc.ensure()).id, old.id)
+  assert.equal(created, 1)
+})
+
+test('all seven stored sessions use one socket; changing a handle rejects its obsolete reply', async () => {
   const f = setup(true)
   await flush()
   assert.equal(f.sockets.length, 1)
   const ws = f.sockets[0]
   ws.open()
   const first = ws.messages[0]
-  assert.equal(first.sessions.length, 6)
+  assert.equal(first.sessions.length, 7)
   assert.equal(ws.url, 'ws://127.0.0.1:8000/api/cstr/presence')
   f.controls.dnnOwner.save({id: 'new', owner: 'next'})
   const revised = ws.messages.at(-1)
   assert.equal(revised.sessions.find(h => h.module === 'dnn').id, 'new')
   ws.onmessage({data: JSON.stringify({revision: first.revision, invalid: [{module:'healing', id:'h'}]})})
-  assert.ok(f.controls.healingOwner.stored())
+  assert.ok(f.controls.healingOwners.scsc.stored())
   ws.onmessage({data: JSON.stringify({revision: revised.revision, invalid: [{module:'healing', id:'h'}]})})
-  assert.equal(f.controls.healingOwner.stored(), null)
-  assert.equal(ws.messages.at(-1).sessions.length, 5)
+  assert.equal(f.controls.healingOwners.scsc.stored(), null)
+  assert.equal(f.controls.healingOwners.ccsc.stored().id, 'c')
+  assert.equal(ws.messages.at(-1).sessions.length, 6)
   assert.equal(f.sockets.length, 1)
   assert.equal(f.connections.length, 0)
   f.stop()
@@ -87,10 +118,27 @@ test('all six stored sessions use one socket; changing a handle rejects its obso
   assert.equal(f.timers.size, 0)
 })
 
-test('pre-upgrade service renews six owners and holds only the clock stream between beats', async () => {
+test('older multiplex server falls back to HTTP for both independent healing leases', async () => {
+  const f = setup(true)
+  await flush()
+  f.sockets[0].open()
+  f.sockets[0].onclose({code: 1008})
+  assert.equal(f.timers.size, 1)
+  const retry = f.timers.values().next().value
+  void retry()
+  await flush()
+  assert.equal(f.sockets.length, 1)
+  assert.equal(new Set(f.connections).size, 7)
+  assert.equal(f.lasting.size, 1)
+  f.stop()
+  await flush()
+  assert.equal(f.lasting.size, 0)
+})
+
+test('pre-upgrade service renews seven owners and holds only the clock stream between beats', async () => {
   const f = setup(false)
   await flush()
-  assert.equal(new Set(f.connections).size, 6)
+  assert.equal(new Set(f.connections).size, 7)
   assert.equal(f.lasting.size, 1)
   assert.equal(f.sockets.length, 0)
   f.stop()

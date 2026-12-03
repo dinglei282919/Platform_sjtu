@@ -32,7 +32,11 @@ function liveOwner(path: string, storage: string, event: string, initial: object
 }
 
 export const dnnOwner = liveOwner('/cstr/sessions', 'cstr-control-owner', 'cstr-owner-changed')
-export const healingOwner = liveOwner('/cstr/healing/sessions', 'cstr-healing-owner', 'cstr-healing-owner-changed')
+export const healingOwners = {
+  // Keep the pre-split tab handle with SCSC so an existing experiment can resume.
+  scsc: liveOwner('/cstr/healing/sessions', 'cstr-healing-owner', 'cstr-healing-owner-changed'),
+  ccsc: liveOwner('/cstr/healing/sessions', 'cstr-healing-ccsc-owner', 'cstr-healing-ccsc-owner-changed'),
+}
 export const integratedOwner = liveOwner('/cstr/integrated/sessions', 'cstr-integrated-owner', 'cstr-integrated-owner-changed',
   {auto_start: true, settings: {scenario: 'nominal'}})
 export const replayOwner = liveOwner('/cstr/replay/sessions', 'cstr-replay-owner', 'cstr-replay-owner-changed')

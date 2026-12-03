@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from PySide6.QtCharts import QScatterSeries
-from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import QPointF, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QColor, QPen
 from PySide6.QtWidgets import QFileDialog, QHeaderView, QTableWidget, QTableWidgetItem
 
@@ -14,10 +14,11 @@ from platform_core.risk_control.healing_display import COLORS, HEADINGS, METHODS
 from platform_core.risk_control.cstr import FLOW_LIMITS, SAMPLE_MIN
 from .layout import FieldGrid, FlowRow, RunningValue, StagePage, StatusStrip, action_button, choice, field, label
 from .process_diagram import ProcessDiagram
-from .trends import Trend
+from .trends import MarkedTrend, Trend
+from .run_export import add_record_actions
 
 
-class EffectChart(Trend):
+class EffectChart(MarkedTrend):
     def __init__(self):
         super().__init__("", ("正常参考", "仅 PI", "PI + SCSC"), "仿真时间 (min)")
         self.setMinimumHeight(245)
@@ -37,42 +38,14 @@ class EffectChart(Trend):
         self.sample_unit = display["unit"]
         self.sample_digits = 6 if snap["effect"]["signal"] == "C" else 4
         self.draw([[p[0], 0., p[1], p[2 if scsc else 3]] for p in snap["effect"]["points"]], context=(snap["run"], method))
-        left, right = display["domain"]
-        self.lines[0].replace([QPointF(left, 0.), QPointF(right, 0.)])
-        self.axes[0].setRange(left, right)
-        self.axes[1].setLabelFormat("%.5f" if snap["effect"]["signal"] == "C" else "%.3f")
-        self.axes[1].setTickCount(1 + round((info["limits"][1] - info["limits"][0]) / info["tick"]))
-        self.axes[1].setRange(*info["limits"])
-        self.viewport().update()
-
-    def drawForeground(self, painter, rect):
-        super().drawForeground(painter, rect)
-        if not getattr(self, "milestones", None):
-            return
-        area = self.chart().mapRectToScene(self.chart().plotArea())
-        left, right = self.axes[0].min(), self.axes[0].max()
-        if right <= left or area.isEmpty():
-            return
-        painter.save()
-        painter.setClipRect(area, Qt.IntersectClip)
-        for i, (at, title, color) in enumerate(self.milestones):
-            if at is None or not left <= at <= right:
-                continue
-            x = area.left() + (at-left)*area.width()/(right-left)
-            painter.setPen(QPen(QColor(color), 1.5, Qt.DashLine))
-            painter.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
-            width = painter.fontMetrics().horizontalAdvance(title) + 8
-            y = area.top()+2 if i == 0 else area.bottom()-22
-            box = QRectF(min(x+3, area.right()-width), y, width, 20)
-            painter.fillRect(box, QColor("#10253f"))
-            painter.drawText(box, Qt.AlignCenter, title)
-        painter.restore()
+        self.set_effect_axes(display["domain"], info["limits"], info["tick"], self.sample_digits)
 
 
 class HealingPage(StagePage):
-    def __init__(self, service):
+    def __init__(self, service, method="scsc"):
         super().__init__()
         self.service, self.session, self.snap = service, None, None
+        self.method = method
         self.add_simulation_bar(lambda kind: self.perform(lambda: self.command(kind)))
         self.rows, self.pinned, self.archive = [], None, None
         self.status = StatusStrip()
@@ -82,12 +55,11 @@ class HealingPage(StagePage):
         self.scenario = choice(form, "退化场景", SCENARIOS)
         self.mode = choice(form, "补偿调度", MODES)
         self.degrade = self.button("施加退化", lambda: self.command("degrade"), "primary")
-        self.buttons = {"reset": self.button("应用配置并复位", lambda: self.command("reset"))}
-        self.parameters.addLayout(FlowRow(self.degrade, self.buttons["reset"]))
+        self.parameters.addLayout(FlowRow(self.degrade))
         self.fault_help = label("", "guide")
         self.parameters.addWidget(self.fault_help)
         self.parameters.addWidget(label("自愈触发范围", "subheading"))
-        self.parameters.addWidget(label("参考点用于越限判断和入口补偿。应用配置并复位后，曲线显示本轮生效的上下限。", "guide"))
+        self.parameters.addWidget(label("参考点用于越限判断和入口补偿。点击“复位”应用配置后，曲线显示本轮生效的上下限。", "guide"))
         defaults = Config()
         self.references, self.widths, self.bounds = [], [], []
         self.running_references, self.running_widths = [], []
@@ -112,33 +84,35 @@ class HealingPage(StagePage):
                 editor.editingFinished.connect(self.update_bounds)
         self.update_bounds()
         self.parameters.addWidget(label("补偿参数", "subheading"))
-        tune = FieldGrid(self.parameters)
-        self.fields = {}
-        for kind, title in (("interval", "最小间隔 (min)"), ("gain", "增益")):
-            spec = COMPENSATION_PARAMETERS[kind]
-            for method in ("scsc", "ccsc"):
-                name = f"{method}_{kind}"
-                box = field(tune, f"{method.upper()} {title}", spec["min"], spec["max"],
+        self.fields, self.running_fields = {}, {}
+        for branch in METHODS:
+            tune = FieldGrid(self.parameters)
+            tune.setVisible(branch == method)
+            for kind, title in (("interval", "最小间隔 (min)"), ("gain", "增益")):
+                spec = COMPENSATION_PARAMETERS[kind]
+                name = f"{branch}_{kind}"
+                box = field(tune, f"{branch.upper()} {title}", spec["min"], spec["max"],
                             getattr(defaults, name), spec["step"], spec["decimals"])
                 self.fields[name] = box
-                box.setAccessibleDescription(spec["hint"])
-            tune.add_item(label(spec["hint"]), wide=True)
+                tune.add_hint(box, spec["hint"])
+                self.running_fields[name] = RunningValue(tune, box)
+        tune = FieldGrid(self.parameters)
         for name, title in (("seed", "正常数据拟合种子"), ("speed", "推进倍率")):
             spec = COMPENSATION_PARAMETERS[name]
             self.fields[name] = field(tune, title, spec["min"], spec["max"], getattr(defaults, name),
                                       spec["step"], spec["decimals"])
             tune.add_hint(self.fields[name], spec["hint"])
-        self.running_fields = {name: RunningValue(tune, box) for name, box in self.fields.items()}
+            self.running_fields[name] = RunningValue(tune, self.fields[name])
         self.scenario.currentIndexChanged.connect(self.set_preset)
         self.mode.currentIndexChanged.connect(self.set_preset)
         self.parameters.addWidget(label(f"配置在复位后生效。手动施加退化后继续观测 {POST_FAULT_MIN:g} 仿真分钟。", "guide"))
-        for key, text in (("end", "结束"), ("export", "导出实验记录")):
-            self.buttons[key] = self.button(text, lambda k=key: self.command(k))
-        self.parameters.addLayout(FlowRow(self.buttons["end"], self.buttons["export"]))
         self.message = label("", "guide")
         self.parameters.addWidget(self.message)
-        self.display.addWidget(label("自愈效果对照", "heading"))
-        self.method = choice(FieldGrid(self.display), "对照的自愈方法", METHODS)
+        self.buttons = {}
+        self.buttons["end"], self.buttons["reset"], self.buttons["export"] = add_record_actions(
+            self, "healing", lambda kind: self.perform(lambda: self.command(kind)),
+            lambda: self.perform(lambda: self.command("export")), branch=lambda: self.method)
+        self.display.addWidget(label(f"{METHODS[method]}效果对照", "heading"))
         self.phase = label("", "guide")
         self.display.addWidget(self.phase)
         self.effect_chart = EffectChart()
@@ -149,8 +123,10 @@ class HealingPage(StagePage):
         self.comparison = label("", "statusStrip")
         self.display.addWidget(self.comparison)
         display_form = FieldGrid(self.display)
-        self.group = choice(display_form, "工艺图与入口对照组", GROUPS)
-        self.group.setCurrentIndex(2)
+        self.group = choice(display_form, "工艺图与入口对照组")
+        for key in ("normal", "fault", method):
+            self.group.addItem(GROUPS[key], key)
+        self.group.setCurrentIndex(self.group.findData(method))
         self.diagram = ProcessDiagram()
         self.display.addWidget(self.diagram)
         self.readout = label("", "guide")
@@ -198,8 +174,7 @@ class HealingPage(StagePage):
         self.display.addWidget(self.events)
         self.timing = label("", "guide")
         self.display.addWidget(self.timing)
-        self.method.currentIndexChanged.connect(lambda: self.select_group(self.method.currentData()))
-        self.group.currentIndexChanged.connect(lambda: self.select_group(self.group.currentData()))
+        self.group.currentIndexChanged.connect(self.redraw)
         self.scenario.currentIndexChanged.connect(self.redraw)
         self.trend_set.currentIndexChanged.connect(self.redraw)
         self.timer = QTimer(self, interval=350)
@@ -208,13 +183,6 @@ class HealingPage(StagePage):
 
     def button(self, text, fn, role="secondary"):
         return action_button(text, lambda: self.perform(fn), role)
-
-    def select_group(self, key):
-        with QSignalBlocker(self.group), QSignalBlocker(self.method):
-            self.group.setCurrentIndex(self.group.findData(key))
-            if key in METHODS:
-                self.method.setCurrentIndex(self.method.findData(key))
-        self.redraw()
 
     def perform(self, fn):
         try:
@@ -265,9 +233,10 @@ class HealingPage(StagePage):
         if self.session is None:
             return
         if key == "degrade" and self.scenario.currentData() != self.snap["config"]["scenario"]:
-            raise ValueError("场景已修改，请先应用配置并复位。")
+            raise ValueError("场景已修改，请先点击“复位”应用配置。")
         if key == "export":
-            path, _ = QFileDialog.getSaveFileName(self, "导出实验记录", "cstr-self-healing.json", "JSON (*.json)")
+            filename = f"cstr-self-healing-{self.method}-{self.session.run}.json"
+            path, _ = QFileDialog.getSaveFileName(self, "导出记录", filename, "JSON (*.json)")
             if path:
                 Path(path).write_text(json.dumps(self.session.export(), ensure_ascii=False, allow_nan=False), encoding="utf-8")
             return
@@ -325,7 +294,7 @@ class HealingPage(StagePage):
         self.recovery_note.setText(display["recovery_help"])
         self.status.show_state(snap["status"], display["state"], display["status"], display["speed"])
         effect = display["effect"]
-        method = self.method.currentData()
+        method = self.method
         info = effect["methods"][method]
         self.phase.setText(effect["phase"] + " " + info["step"])
         self.reference.setText(effect["reference"])
@@ -333,7 +302,7 @@ class HealingPage(StagePage):
         self.effect_chart.update_effect(snap, effect, method)
         changed_scenario = self.scenario.currentData() != snap["config"]["scenario"]
         self.degrade.setEnabled(snap["fault_min"] is None and snap["status"] != "ended" and not changed_scenario)
-        self.fault_help.setText("场景已修改，请先应用配置并复位。" if changed_scenario else effect["instruction"])
+        self.fault_help.setText("场景已修改，请先点击“复位”应用配置。" if changed_scenario else effect["instruction"])
         latest = snap["latest"]
         v = latest["groups"][group]
         self.diagram.set_sample(dict(v, seq=latest["seq"]), (snap["run"],group), snap["status"]=="running")

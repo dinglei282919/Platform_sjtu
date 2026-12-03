@@ -4,7 +4,8 @@ import { emptyHandle, replayOwner } from './cstrOwner'
 import { FormNumber, Page, SimulationBar } from '../PlatformUI'
 import {chartHelp, comparisonDomain, InteractiveComparisonTrend, pannedPosition,
   type ComparisonLine, type SamplePosition, type TrendNavigation} from './ComparisonTrend'
-import { SimulationLayout } from './SimulationLayout'
+import { ExperimentRecordReader } from './ExperimentRecordReader'
+import { downloadFromUrl, RunActions, SimulationLayout } from './SimulationLayout'
 import { CstrProcessDiagram, ControlDiagram } from './CstrProcessDiagram'
 
 type Config = {scenario:string; speed:number}
@@ -121,6 +122,7 @@ export function ReplayPage() {
     if(next.first!==Math.round(domain[0]/period)) setPosition(next)
   },restore:()=>{setPosition(null);resetScales(n=>n+1)}}
   return <Page title={REPLAY_TITLE} className="cstr-page">
+    <ExperimentRecordReader module="replay"/>
     {error && <div role="alert" className="error">{error} {!options && <button onClick={()=>{setError('');retryConfig(k=>k+1)}}>重试</button>}</div>}
     {options&&frame&&draft?<div className="cstr-stage">
       <SimulationBar state={frame.status} time={Math.max(0,frame.live_seq)*options.sample_min} busy={busy} command={k=>void command(k)}/>
@@ -130,16 +132,18 @@ export function ReplayPage() {
         <label>本次重放的热负荷工况<select value={draft.scenario} onChange={e=>setDraft({...draft,scenario:e.target.value})}>
           {Object.entries(options.scenarios).map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label>
         <p className="cstr-data-help">{options.case_guides[draft.scenario]}</p>
-        <div className="actions"><button disabled={busy||!!position||!!frame.pending||!!frame.error} onClick={()=>void command('begin')}>
+        <div className="actions"><button disabled={busy||frame.status==='ended'||!!position||!!frame.pending||!!frame.error} onClick={()=>void command('begin')}>
           {frame.segment?'再次注入测温重放':'注入测温重放'}</button>
-          {frame.pending==='begin'&&<button className="secondary" disabled={busy||!!position} onClick={()=>void command('cancel')}>取消待注入</button>}
-          {frame.phase==='active'&&!frame.pending&&<button className="secondary" disabled={busy||!!position} onClick={()=>void command('finish')}>提前结束本段</button>}</div>
+          {frame.pending==='begin'&&<button className="secondary" disabled={busy||frame.status==='ended'||!!position} onClick={()=>void command('cancel')}>取消待注入</button>}
+          {frame.phase==='active'&&!frame.pending&&<button className="secondary" disabled={busy||frame.status==='ended'||!!position} onClick={()=>void command('finish')}>提前结束本段</button>}</div>
         <p className="cstr-data-help">{position?'正在查看历史 · 回到实时后可注入':frame.phase_label}</p>
         <FormNumber label="推进倍率" value={draft.speed} runningValue={frame.live_config.speed} min={1} max={1200} step={1}
           hint={'可输入范围 1 至 1200 倍（整数），默认 30 倍。\n自动运行时，30 倍表示每 1 秒实际时间约推进 30 秒仿真时间。'}
           decimals={0} onChange={speed=>setDraft({...draft,speed})}/>
-        <div className="actions"><button className="secondary" disabled={busy} onClick={()=>void command('reset')}>应用配置并复位</button></div>
-        <p className="cstr-data-help">每轮先生成 0–4.9 min 的正常测温记录，3.0 min 起额外放热。复位会新开一轮。</p>
+        <p className="cstr-data-help">每轮先生成 0–4.9 min 的正常测温记录，3.0 min 起额外放热。复位会应用所选工况与倍率并新开一轮。</p>
+        <RunActions disabled={busy} endDisabled={frame.status==='ended' || !!position}
+          onEnd={()=>void command('end')} onReset={()=>void command('reset')}
+          onExport={()=>downloadFromUrl(`/api/cstr/replay/sessions/${replayOwner.stored()?.id}/export?run=${encodeURIComponent(run)}`, `cstr-replay-${run}.json`)}/>
       </>}>
         <h3>反应釜工艺与测温支路</h3>
         <div className="form-grid"><label>运行记录<select value={position?.run??frame.live_run} onChange={e=>{
