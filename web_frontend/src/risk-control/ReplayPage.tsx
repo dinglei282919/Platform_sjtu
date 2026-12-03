@@ -5,6 +5,7 @@ import { FormNumber, Page, SimulationBar } from '../PlatformUI'
 import {chartHelp, comparisonDomain, InteractiveComparisonTrend, pannedPosition,
   type ComparisonLine, type SamplePosition, type TrendNavigation} from './ComparisonTrend'
 import { ExperimentRecordReader } from './ExperimentRecordReader'
+import { historyQuery, matchesHistory, RunHistory } from './RunHistory'
 import { downloadFromUrl, RunActions, SimulationLayout } from './SimulationLayout'
 import { CstrProcessDiagram, ControlDiagram } from './CstrProcessDiagram'
 
@@ -71,8 +72,8 @@ export function ReplayPage() {
       try {
         if(submitting.current)return
         const h=await replayOwner.ensure()
-        const q=new URLSearchParams({arm})
-        if(historyRun && historyAt!==undefined){q.set('run',historyRun);q.set('at',String(historyAt))}
+        const q=historyQuery(historyRun, historyAt)
+        q.set('arm',arm)
         let data:Frame
         try {data=await replayOwner.request<Frame>(h,'?'+q.toString())}
         catch(e){
@@ -107,7 +108,7 @@ export function ReplayPage() {
   const v=frame?.display
   const process=frame?.process
   const sampleReady = frame?.arm === arm && (position
-    ? !frame.following && frame.run === position.run && frame.point?.seq === position.at
+    ? !frame.following && matchesHistory(frame, position.run, position.at)
     : frame.following)
   const archive = frame?.archives.find(entry => entry.run === position?.run)
   const lastSample = Math.max(0, archive?.last ?? frame?.live_seq ?? 0)
@@ -118,6 +119,7 @@ export function ReplayPage() {
   const bands=sameSource ? frame.bands : []
   const availableArms=frame?.available_arms??[]
   const navigation:TrendNavigation={domain,pan:left=>{
+    if (!sameSource || !frame.point) return
     const next=pannedPosition(run,lastSample,left,period)
     if(next.first!==Math.round(domain[0]/period)) setPosition(next)
   },restore:()=>{setPosition(null);resetScales(n=>n+1)}}
@@ -146,11 +148,8 @@ export function ReplayPage() {
           onExport={()=>downloadFromUrl(`/api/cstr/replay/sessions/${replayOwner.stored()?.id}/export?run=${encodeURIComponent(run)}`, `cstr-replay-${run}.json`)}/>
       </>}>
         <h3>反应釜工艺与测温支路</h3>
-        <div className="form-grid"><label>运行记录<select value={position?.run??frame.live_run} onChange={e=>{
-          const entry=frame.archives.find(a=>a.run===e.target.value)
-          setPosition(entry?{run:entry.run,at:entry.last}:null)
-        }}><option value={frame.live_run}>本轮</option>{[...frame.archives].reverse().map(a=><option key={a.run} value={a.run} disabled={a.last<0}>
-          {options.scenarios[a.scenario]} · {a.run.slice(0,8)}</option>)}</select></label>
+        <div className="form-grid"><RunHistory run={run} liveRun={frame.live_run} archives={frame.archives}
+          select={setPosition} label={a => options.scenarios[a.scenario] + ' · ' + a.run.slice(0,8)}/>
         <label>查看分支<select value={arm} onChange={e=>setArm(e.target.value)}>{Object.entries(options.groups)
           .filter(([k])=>availableArms.includes(k)&&(extra||mainArms.includes(k))).map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label></div>
         <div className="cstr-sample-group" aria-busy={!sampleReady}>
@@ -167,13 +166,15 @@ export function ReplayPage() {
               <div key={k}><dt>{k}</dt><dd>{a}</dd></div>)}</dl></>}
         </div>
         <div className="actions cstr-history-tools">{sampleReady
-          ? <span>{frame.following?'实时':'历史'} · #{frame.point?.seq??'—'} · {frame.point?.t.toFixed(1)??'—'} min　{frame.phase_label}　{options.scenarios[frame.scenario]}</span>
+          ? <span>{frame.following?'实时':'历史'} · {frame.point
+              ? '#' + frame.point.seq + ' · ' + frame.point.t.toFixed(1) + ' min　' + frame.phase_label
+              : '首个样本前'}　{options.scenarios[frame.scenario]}</span>
           : <span role="status">{error ? '所选采样暂不可用' : '正在读取所选采样…'}</span>}
           <button className="secondary small" disabled={!sampleReady||frame.point?.start_seq==null} onClick={()=>{
             if(frame.point?.start_seq!=null)setPosition({run:frame.run,at:frame.point.start_seq})
           }}>定位本段首拍</button>
           <button className="secondary small" disabled={!position} onClick={()=>setPosition(null)}>回到实时</button></div>
-        <input type="range" aria-label="查看采样点" min={0} max={lastSample} value={position?.at??lastSample}
+        <input type="range" aria-label="查看采样点" min={0} max={lastSample} value={Math.max(0, at)} disabled={!lastSample}
           onChange={e=>setPosition({run:position?.run??frame.live_run,at:Number(e.target.value)})}/>
         <label className="replay-references"><input type="checkbox" checked={extra} onChange={e=>{
           setExtra(e.target.checked);if(!e.target.checked&&!mainArms.includes(arm))setArm('guard')

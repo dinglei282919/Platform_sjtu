@@ -1,5 +1,7 @@
 """Check the desktop states that mirror the two CSTR workflow pages."""
+import json
 import os
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -80,6 +82,58 @@ class CstrWorkspaceLayoutTests(unittest.TestCase):
         with patch.object(self.page, "_ensure_session", return_value=session), patch.object(self.page, "_save_json") as save:
             self.page._export()
         save.assert_called_once_with("导出记录", "cstr-mpc-run-01abc.json", session.export)
+
+    def test_empty_archive_can_be_selected_exported_and_reopened(self):
+        from desktop.risk_control.integrated_page import IntegratedPage
+        from desktop.risk_control.record_browser import RecordBrowser
+        from desktop.risk_control.replay_page import ReplayPage
+        from platform_core.risk_control import integrated_session, replay_session
+
+        for module, session_type, page_type, initializer in (
+            (integrated_session, integrated_session.IntegratedSession, IntegratedPage, "IntegratedDisplayLoop"),
+            (replay_session, replay_session.ReplaySession, ReplayPage, "ReplaySession._tick"),
+        ):
+            with self.subTest(page=page_type.__name__), tempfile.TemporaryDirectory() as root:
+                with patch(f"{module.__name__}.{initializer}", side_effect=RuntimeError("initialization failed")):
+                    session = session_type(root, module.Config(), auto_start=False)
+                    page = page_type(Mock())
+                    try:
+                        page.session = session
+                        with session.lock:
+                            self.assertTrue(session.lock.wait_for(lambda: bool(session.error), 5))
+                        old = session.run
+                        session.command("reset", "new-run", old)
+                        page.refresh()
+                        index = page.records.findData(old)
+                        self.assertGreater(index, 0)
+                        self.assertTrue(page.records.model().item(index).isEnabled())
+                        page.records.setCurrentIndex(index)
+                        self.assertFalse(page.position.isEnabled())
+                        self.assertTrue(page.save.isEnabled())
+                        self.assertEqual(page.message.text(), "initialization failed")
+                        path = Path(root) / "export.json"
+                        with patch("desktop.risk_control.run_export.QFileDialog.getSaveFileName", return_value=(str(path), "")):
+                            page.save.click()
+                        report = json.loads(path.read_bytes())
+                        self.assertEqual((report["run"], report["records"]), (old, []))
+                        opener = next(b for b in page.findChildren(QPushButton) if b.text() == "导入历史记录")
+                        with patch("desktop.risk_control.run_export.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+                            opener.click()
+                        viewer = page.findChild(RecordBrowser)
+                        self.assertIsNotNone(viewer)
+                        for _ in range(250):
+                            if viewer.at_time.text() == "首个样本前":
+                                break
+                            QTest.qWait(20)
+                        self.assertEqual(viewer.at_time.text(), "首个样本前")
+                        self.assertEqual(viewer.info["run"], old)
+                        self.assertIn("initialization failed", viewer.events.text())
+                        viewer.reject()
+                        page.follow.click()
+                        self.assertFalse(page.records.currentData())
+                    finally:
+                        page.close()
+                        session.close()
 
     def test_integrated_event_picker_can_hold_a_legacy_condition_and_inspect_history(self):
         page = self.workspace.integrated_page

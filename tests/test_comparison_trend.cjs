@@ -11,12 +11,36 @@ function load(file, imports) {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
   })
   const result = {}
-  vm.runInNewContext(source.outputText, { exports: result, require: name => imports[name] })
+  vm.runInNewContext(source.outputText, { exports: result, URLSearchParams, require: name => imports[name] })
   return result
 }
 const sampleChart = Symbol('SampleChart')
 const component = load('ComparisonTrend.tsx', { 'react/jsx-runtime': jsx, './SampleChart': { SampleChart: sampleChart },
   './trendGestures':load('trendGestures.ts', {}) })
+
+test('empty archives are selectable without requesting a nonexistent sample', () => {
+  const {RunHistory, historyQuery, matchesHistory} = load('RunHistory.tsx', {'react/jsx-runtime': jsx})
+  const archives = [{run: 'empty', last: -1}, {run: 'sampled', last: 0}]
+  let selected
+  const label = RunHistory({run: 'live', liveRun: 'live', archives, label: entry => entry.run,
+    select: position => {selected = position}})
+  const picker = label.props.children[1]
+  const options = picker.props.children[1]
+  const empty = options.find(item => item.props.value === 'empty')
+  assert.ok(empty && !empty.props.disabled)
+  picker.props.onChange({target: {value: empty.props.value}})
+  assert.equal(historyQuery(selected.run, selected.at).toString(), 'run=empty')
+  assert.ok(matchesHistory({run: 'empty', last: -1, point: null}, selected.run, selected.at))
+  assert.equal(matchesHistory({run: 'live', last: -1, point: null}, selected.run, selected.at), false)
+  assert.equal(matchesHistory({run: 'empty', last: 0, point: null}, selected.run, selected.at), false)
+
+  picker.props.onChange({target: {value: 'sampled'}})
+  assert.equal(historyQuery(selected.run, selected.at).toString(), 'run=sampled&at=0')
+  assert.ok(matchesHistory({run: 'sampled', last: 0, point: {seq: 0}}, selected.run, selected.at))
+  picker.props.onChange({target: {value: 'live'}})
+  assert.equal(selected, null)
+  assert.equal(historyQuery().toString(), '')
+})
 
 function chart(rows, intervals = [], navigation = {}) {
   const props = {

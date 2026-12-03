@@ -8,6 +8,7 @@ import {
 import { CstrProcessDiagram } from './CstrProcessDiagram'
 import { emptyHandle, integratedOwner } from './cstrOwner'
 import { ExperimentRecordReader } from './ExperimentRecordReader'
+import { historyQuery, matchesHistory, RunHistory } from './RunHistory'
 import { RunActions, SimulationLayout } from './SimulationLayout'
 import { variableLabel } from './variableLabel'
 
@@ -63,6 +64,8 @@ async function downloadRun(run: string, period: number) {
     const read = (suffix: string) => integratedOwner.request<Frame>(handle, query + suffix)
     let frame = await read('')
     const last = frame.last
+    const {status, error} = frame
+    if (last < 0 && !error) throw new Error('此旧版服务没有保存首个样本前的操作记录。')
     const config = {scenario: frame.scenario}
     const records = new Array(last + 1)
     let end = last
@@ -77,7 +80,7 @@ async function downloadRun(run: string, period: number) {
       if (end >= 0) frame = await read('&at=' + end)
     }
     file = new Blob([JSON.stringify({id: handle.id, run, seq: last, module: 'integrated',
-      config, sample_min: period, records})], {type: 'application/json'})
+      config, sample_min: period, status, error, records})], {type: 'application/json'})
   } else {
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
       throw new Error('读取整轮实验记录失败（HTTP ' + response.status + '）')
@@ -363,8 +366,7 @@ export function IntegratedPage() {
         if (!isCurrent() || submitting.current) return
         const h = await integratedOwner.ensure()
         if (!isCurrent()) return
-        const query = historyRun !== undefined && historyAt !== undefined
-          ? '?' + new URLSearchParams({run: historyRun, at: String(historyAt)}) : ''
+        const query = historyRun ? '?' + historyQuery(historyRun, historyAt) : ''
         let next: Frame
         try { next = await integratedOwner.request<Frame>(h, query, undefined, false, abort.signal) }
         catch (e) {
@@ -375,7 +377,7 @@ export function IntegratedPage() {
           throw e
         }
         if (!isCurrent() || submitting.current || generation !== epoch.current) return
-        if (historyRun && (next.run !== historyRun || next.point?.seq !== historyAt)) {
+        if (historyRun && !matchesHistory(next, historyRun, historyAt)) {
           throw new Error('未读取到所选历史采样，正在重试。')
         }
         if (runRef.current !== next.live_run) {
@@ -464,7 +466,7 @@ export function IntegratedPage() {
       pendingPlot.current = null
     },
     pan: left => {
-      if (!frame) return
+      if (!frame || recordedLast < 0) return
       const next = pannedPosition(frame.run, recordedLast, left, period)
       const moved = next.first !== dragFirst.current
       const pending = moved ? next : null
@@ -560,25 +562,20 @@ export function IntegratedPage() {
       </>}>
         <h3>夹套式反应釜</h3>
         <div className="cstr-history-tools">
-          <label>运行记录<select value={run} onChange={e => {
-            const selected = frame.archives.find(a => a.run === e.target.value)
-            navigate(selected ? {run: selected.run, at: selected.last} : null)
-          }}><option value={frame.live_run}>本轮</option>
-            {[...frame.archives].reverse().map(a => <option key={a.run} value={a.run} disabled={a.last < 0}>
-              已归档 · {a.run.slice(0, 8)} · {(Math.max(0, a.last) * period).toFixed(1)} min</option>)}
-          </select></label>
+          <RunHistory run={run} liveRun={frame.live_run} archives={frame.archives} select={navigate}
+            label={a => '已归档 · ' + a.run.slice(0, 8) + (a.last < 0 ? '' : ' · ' + (a.last * period).toFixed(1) + ' min')}/>
           <button type="button" className="secondary small" disabled={!position} onClick={() => navigate(null)}>回到实时</button>
         </div>
-        <input type="range" aria-label="查看采样点" min={0} max={latest} value={at} disabled={!latest}
+        <input type="range" aria-label="查看采样点" min={0} max={latest} value={Math.max(0, at)} disabled={!latest}
           onChange={e => navigate({run, at: Number(e.target.value)})}/>
         <p className="cstr-data-help" role="status" data-displayed-run={frame.run} data-displayed-seq={point?.seq}>{point
           ? (view?.position ? '历史' : '实时') + ' · #' + point.seq + ' · ' +
             (point.decision_t == null ? '初始状态' : point.decision_t.toFixed(1) + '–' + point.t.toFixed(1) + ' min') +
             ' · ' + describeEvents(point.events, options.events) +
             (view?.position && !frame.manual ? ' · ' + (options.scenarios[frame.scenario] ?? frame.scenario) : '')
-          : '等待第一个完整采样区间'}
+          : view?.position ? '历史 · 首个样本前' : '等待第一个完整采样区间'}
           <span className="cstr-history-target">{preview ? '松开定位到 #' + preview.at :
-            !ready && position ? '正在读取' + (position.run !== frame.run ? '记录 ' + position.run.slice(0, 8) : '') + ' #' + position.at +
+            !ready && position ? '正在读取' + (position.run !== frame.run ? '记录 ' + position.run.slice(0, 8) : '') + (position.at < 0 ? '' : ' #' + position.at) +
                 (position.run !== frame.run ? '，当前显示 ' + frame.run.slice(0, 8) : '') :
             !ready ? '正在回到实时…' : ''}</span>
         </p>

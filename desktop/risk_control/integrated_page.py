@@ -291,6 +291,7 @@ class IntegratedPage(StagePage):
     def _select_record(self):
         self._cancel_pan()
         self._clear_anchor_floor()
+        self.message.clear()
         self.at = self.window.first = None
         self.refresh()
 
@@ -318,11 +319,13 @@ class IntegratedPage(StagePage):
         self._finish_pan()
 
     def _pin(self, seq):
+        if self.frame and not self.frame["samples"]:
+            return
         self.at = seq
         self.refresh()
 
     def _begin_pan(self):
-        if self.frame and not self.panning:
+        if self.frame and self.frame["samples"] and not self.panning:
             self.panning = True
             self.pan_first = self.window.first
             self.pan_samples = self.frame["samples"]
@@ -448,10 +451,9 @@ class IntegratedPage(StagePage):
                     self.records.clear()
                     self.records.addItem("本轮", "")
                     for archive in reversed(data["archives"]):
-                        duration = max(0, archive["last"]) * SAMPLE_MIN
-                        self.records.addItem(f"已归档 · {archive['run'][:8]} · {duration:.1f} min", archive["run"])
-                        if archive["last"] < 0:
-                            self.records.model().item(self.records.count() - 1).setEnabled(False)
+                        last = archive["last"]
+                        duration = "首个样本前" if last < 0 else f"{last * SAMPLE_MIN:.1f} min"
+                        self.records.addItem(f"已归档 · {archive['run'][:8]} · {duration}", archive["run"])
             self.frame = data
             self.draw(data)
         except (KeyError, ValueError, RuntimeError, OSError) as exc:
@@ -501,7 +503,7 @@ class IntegratedPage(StagePage):
                 self.show_readings(point)
         else:
             self.diagram.set_running(False)
-            self.cursor.setText("等待第一个完整采样区间")
+            self.cursor.setText("历史 · 首个样本前" if pinned else "等待第一个完整采样区间")
         self.draw_trends(data, domain)
 
     def show_readings(self, point):

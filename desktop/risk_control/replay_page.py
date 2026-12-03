@@ -155,6 +155,8 @@ class ReplayPage(StagePage):
         self._show_sample(seq)
 
     def _show_sample(self, seq):
+        if self.snap and self.snap["last"] < 0:
+            return
         self.at = seq
         self.refresh()
 
@@ -202,7 +204,8 @@ class ReplayPage(StagePage):
                     self.records.clear()
                     self.records.addItem("本轮","")
                     for entry in reversed(frame["archives"]):
-                        self.records.addItem(DEMO_CASES[entry["scenario"]]+" · "+entry["run"][:8],entry["run"])
+                        text = DEMO_CASES[entry["scenario"]] + " · " + entry["run"][:8]
+                        self.records.addItem(text + (" · 首个样本前" if entry["last"] < 0 else ""), entry["run"])
             self.snap = frame
             self.message.setText(frame["error"])
             self.draw(frame)
@@ -221,6 +224,7 @@ class ReplayPage(StagePage):
         self.finish.setVisible(not pinned and not ended and data["phase"] == "active" and not data["pending"])
         self.phase_label.setText("正在查看历史 · 回到实时后可注入" if pinned else data["phase_label"])
         point = data["point"]
+        self.position.setEnabled(point is not None and data["last"] > 0)
         domain = self.trend_window.update(data["run"], point["seq"] if point else -1, data["last"], not pinned)
         self.locate.setEnabled(bool(point and point["start_seq"] is not None))
         arm = data["arm"]
@@ -258,7 +262,9 @@ class ReplayPage(StagePage):
                                      "　".join(f"{label_} {number(metrics.get(k))}" for k,label_ in QUANTITIES.items()))
         else:
             self.diagram.load(QByteArray(b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'))
-            self.signals.setText("正在准备首个采样点")
+            self.signals.setText("历史 · 首个样本前" if pinned else "正在准备首个采样点")
+            with QSignalBlocker(self.position):
+                self.position.setRange(0, 0)
             for widget in (self.flow,self.cursor_label,self.metric_text):
                 widget.clear()
         observation = OBSERVATIONS[self.sensor.currentData()]
